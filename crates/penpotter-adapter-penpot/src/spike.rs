@@ -89,7 +89,7 @@ pub fn run(
 
     let after = get_file(http, config, file_id)?;
     let after_revision = files::parse_revision(&after)?;
-    let after_shape = files::find_shape(&after, &shape.id);
+    let after_shape = files::find_shape(&after, &shape.id)?;
     lines.push(format!(
         "file after: revn={} vern={}",
         after_revision.revn, after_revision.vern
@@ -198,7 +198,7 @@ pub fn create_rect(
 
     let after = get_file(http, config, file_id)?;
     let after_revision = files::parse_revision(&after)?;
-    let Some(shape) = files::find_shape_object(&after, &shape_id) else {
+    let Some(shape) = files::find_shape_object(&after, &shape_id)? else {
         lines.push(format!(
             "read-back: revn={} the shape {shape_id} is NOT in the file",
             after_revision.revn
@@ -222,7 +222,7 @@ pub fn create_rect(
         files::geometry_line(shape),
         if geometry_ok { "matches" } else { "differs" }
     ));
-    let listed = files::find_shape_object(&after, &frame_id)
+    let listed = files::find_shape_object(&after, &frame_id)?
         .and_then(|frame| frame.get("shapes"))
         .and_then(Value::as_array)
         .map(|ids| ids.iter().any(|id| id.as_str() == Some(shape_id.as_str())))
@@ -236,7 +236,7 @@ pub fn create_rect(
 
     let final_file = get_file(http, config, file_id)?;
     let final_revision = files::parse_revision(&final_file)?;
-    let removed = files::find_shape_object(&final_file, &shape_id).is_none();
+    let removed = files::find_shape_object(&final_file, &shape_id)?.is_none();
     lines.push(format!(
         "read-back: revn={} shape present: {}",
         final_revision.revn,

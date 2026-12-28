@@ -9,7 +9,7 @@ use std::sync::Arc;
 use penpotter_adapter_penpot::files::{
     self, mod_obj_set, new_session_id, parse_revision, select_shape, update_file_body,
 };
-use penpotter_adapter_penpot::{spike, PenpotConfig, PenpotHttp, PenpotRequest, PenpotResponse, TransportError};
+use penpotter_adapter_penpot::{spike, PenpotConfig, PenpotRequest, PenpotResponse, TransportError};
 use penpotter_core::ErrorCode;
 use serde_json::{json, Value};
 
@@ -91,9 +91,13 @@ fn an_empty_file_selects_nothing() {
 #[test]
 fn find_shape_locates_a_shape_by_id() {
     let answer = file(1, "Rectangle 1");
-    let found = files::find_shape(&answer, SHAPE_ID).expect("shape found");
+    let found = files::find_shape(&answer, SHAPE_ID)
+        .expect("answer readable")
+        .expect("shape found");
     assert_eq!(found.name, "Rectangle 1");
-    assert!(files::find_shape(&answer, "missing").is_none());
+    assert!(files::find_shape(&answer, "missing")
+        .expect("answer readable")
+        .is_none());
 }
 
 #[test]
@@ -134,10 +138,6 @@ fn session_ids_are_uuid_v4_shaped_and_unique() {
         );
         assert!(seen.insert(id), "duplicate session id");
     }
-}
-
-fn dispatcher(http: &Arc<RecordingHttp>) -> penpotter_adapter_penpot::PenpotDispatcher {
-    support::dispatcher(Arc::clone(http))
 }
 
 /// A transport that answers get-file, update-file, get-file in order.

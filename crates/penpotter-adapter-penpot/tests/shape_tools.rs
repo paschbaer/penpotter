@@ -18,6 +18,8 @@ const PAGE_ID: &str = "22222222-2222-4222-8222-222222222222";
 const ROOT_ID: &str = "00000000-0000-0000-0000-000000000000";
 const RECT_ID: &str = "33333333-3333-4333-8333-333333333333";
 const TEXT_ID: &str = "44444444-4444-4444-8444-444444444444";
+const OTHER_PAGE_ID: &str = "55555555-5555-4555-8555-555555555555";
+const OTHER_ROOT_ID: &str = "66666666-6666-4666-8666-666666666666";
 
 /// The objects of the fake page: root frame plus one rect and one text.
 fn page_objects() -> Value {
@@ -55,6 +57,21 @@ fn file(revn: u64, objects: Value) -> Value {
 
 fn plain_file(revn: u64) -> Value {
     file(revn, page_objects())
+}
+
+/// The same file plus a second page with its own root frame.
+fn two_page_file() -> Value {
+    json!({
+        "id": FILE_ID,
+        "revn": 12,
+        "vern": 3,
+        "data": { "pagesIndex": {
+            PAGE_ID: { "name": "Page 1", "objects": page_objects() },
+            OTHER_PAGE_ID: { "name": "Page 2", "objects": {
+                OTHER_ROOT_ID: { "id": OTHER_ROOT_ID, "type": "frame", "name": "Other Frame" }
+            } }
+        } }
+    })
 }
 
 /// The same file with the rect carrying `name`.
@@ -412,5 +429,75 @@ fn create_rect_rejects_an_unknown_page_a_non_frame_parent_and_a_zero_size() {
     assert!(
         calls.iter().all(|call| call.url.ends_with("/get-file")),
         "no rejected call reached update-file"
+    );
+}
+
+#[test]
+fn create_rect_rejects_a_frame_from_another_page() {
+    let http = Arc::new(RecordingHttp::ok(two_page_file()));
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_create_rect",
+        &json!({
+            "fileId": FILE_ID, "pageId": PAGE_ID, "frameId": OTHER_ROOT_ID,
+            "name": "New rect", "x": 5.0, "y": 6.0, "width": 20.0, "height": 10.0
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&result), "{}", support::text_of(&result));
+    let text = support::text_of(&result);
+    assert!(text.contains("is not on page"), "{text}");
+    let calls = http.calls();
+    assert_eq!(calls.len(), 1, "only the file read may reach the transport");
+    assert!(calls.iter().all(|call| call.url.ends_with("/get-file")));
+}
+
+#[test]
+fn an_unreadable_file_answer_is_a_protocol_error() {
+    // `data` is missing, so the pages cannot be parsed: every lookup must
+    // report the parse failure instead of "shape not in file".
+    let http = Arc::new(RecordingHttp::ok(
+        json!({ "id": FILE_ID, "revn": 12, "vern": 3 }),
+    ));
+    let calls: [(&str, Value); 3] = [
+        (
+            "penpot_get_shape",
+            json!({ "fileId": FILE_ID, "shapeId": RECT_ID }),
+        ),
+        (
+            "penpot_rename_shape",
+            json!({ "fileId": FILE_ID, "shapeId": RECT_ID, "name": "Renamed" }),
+        ),
+        (
+            "penpot_set_shape_geometry",
+            json!({ "fileId": FILE_ID, "shapeId": RECT_ID, "x": 99.0 }),
+        ),
+    ];
+    for (tool, args) in calls {
+        let result = support::dispatcher(Arc::clone(&http)).call(tool, &args, &json!({}), None);
+        assert!(support::is_error(&result), "{tool}: {}", support::text_of(&result));
+        let text = support::text_of(&result);
+        assert!(text.contains("upstream.protocol"), "{tool}: {text}");
+    }
+}
+
+#[test]
+fn the_geometry_schema_demands_at_least_one_geometry_key() {
+    let entry = catalog()
+        .into_iter()
+        .find(|entry| entry["name"] == json!("penpot_set_shape_geometry"))
+        .expect("penpot_set_shape_geometry in the catalog");
+    let schema = &entry["inputSchema"];
+    let clauses = schema["anyOf"].as_array().expect("anyOf clauses");
+    for key in ["x", "y", "width", "height"] {
+        assert!(
+            clauses.iter().any(|clause| clause["required"] == json!([key])),
+            "anyOf is missing the {key} clause: {clauses:?}"
+        );
+    }
+    let description = entry["description"].as_str().unwrap_or_default();
+    assert!(
+        description.contains("at least one"),
+        "description must name the constraint: {description}"
     );
 }

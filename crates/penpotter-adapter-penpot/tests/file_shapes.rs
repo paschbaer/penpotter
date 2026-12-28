@@ -87,9 +87,13 @@ fn the_first_non_frame_shape_is_selected_in_both_shapes() {
 #[test]
 fn a_shape_is_found_by_id_in_both_shapes() {
     for answer in [map_answer(), array_answer()] {
-        let found = files::find_shape(&answer, RECT_ID).expect("shape found");
+        let found = files::find_shape(&answer, RECT_ID)
+            .expect("answer readable")
+            .expect("shape found");
         assert_eq!(found.name, "Rect 1");
-        assert!(files::find_shape(&answer, "does-not-exist").is_none());
+        assert!(files::find_shape(&answer, "does-not-exist")
+            .expect("answer readable")
+            .is_none());
     }
 }
 

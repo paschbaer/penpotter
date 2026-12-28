@@ -35,8 +35,6 @@ fn keywords_uuids_and_tags_use_the_transit_codes() {
         transit::uuid(FILE_ID),
         json!("~u11111111-1111-4111-8111-111111111111")
     );
-    assert_eq!(transit::string("Name"), json!("Name"));
-    assert_eq!(transit::string("~odd"), json!("~~odd"));
     assert_eq!(transit::tagged("rect", json!(1)), json!(["~#rect", 1]));
     let map = transit::map(&[("type", transit::keyword("set")), ("x", json!(1.0))]);
     assert_eq!(map, json!(["^ ", "~:type", "~:set", "~:x", 1.0]));
@@ -217,4 +215,37 @@ fn set_shape_geometry_rejects_a_noop_a_bad_size_a_rotation_a_container_and_an_un
         file(12, start, 0.0, false),
     );
     assert!(support::text_of(&result).contains("unknown argument bogus"));
+}
+
+#[test]
+fn a_non_uuid_id_is_rejected_before_the_change_is_sent() {
+    use penpotter_adapter_penpot::files::FileRevision;
+    use penpotter_adapter_penpot::PenpotConfig;
+    use penpotter_core::ErrorCode;
+
+    assert!(transit::is_uuid(FILE_ID));
+    assert!(!transit::is_uuid("not-a-uuid"));
+    assert!(!transit::is_uuid("11111111-1111-4111-8111-11111111111"));
+
+    let http = RecordingHttp::ok(json!({}));
+    let config = PenpotConfig::from_lookup(|key| {
+        (key == "PENPOTTER_PENPOT_TOKEN").then(|| "tok-123".to_string())
+    })
+    .expect("config from lookup");
+    let revision = FileRevision {
+        id: FILE_ID.to_string(),
+        revn: 12,
+        vern: 3,
+    };
+    let error = penpotter_adapter_penpot::change::update_file_transit(
+        &http,
+        &config,
+        "not-a-uuid",
+        "maybe-a-session",
+        &revision,
+        &[json!({})],
+    )
+    .expect_err("a non-UUID id cannot become a ~u code");
+    assert_eq!(error.code, ErrorCode::InvalidArguments);
+    assert!(http.calls().is_empty(), "nothing may be sent");
 }

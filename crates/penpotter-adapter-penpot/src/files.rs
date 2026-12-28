@@ -189,15 +189,15 @@ pub fn list_shapes(file: &Value) -> Result<Vec<ShapeRef>, PenpotterError> {
 }
 
 /// Looks up one shape by id across all pages.
-pub fn find_shape(file: &Value, shape_id: &str) -> Option<ShapeRef> {
-    for (page_id, page) in page_entries(file).ok()? {
+pub fn find_shape(file: &Value, shape_id: &str) -> Result<Option<ShapeRef>, PenpotterError> {
+    for (page_id, page) in page_entries(file)? {
         for (id, shape) in object_entries(page) {
             if id == shape_id {
-                return Some(shape_ref(&page_id, &id, shape));
+                return Ok(Some(shape_ref(&page_id, &id, shape)));
             }
         }
     }
-    None
+    Ok(None)
 }
 
 /// Attribute inventory of the first shape of each requested type: which keys
@@ -362,16 +362,18 @@ pub fn rect_object(
 
 /// The full object map of one shape (not just its reference), for verifying a
 /// change by reading the file back.
-pub fn find_shape_object<'a>(file: &'a Value, shape_id: &str) -> Option<&'a Value> {
-    let entries = page_entries(file).ok()?;
-    for (_page_id, page) in entries {
+pub fn find_shape_object<'a>(
+    file: &'a Value,
+    shape_id: &str,
+) -> Result<Option<&'a Value>, PenpotterError> {
+    for (_page_id, page) in page_entries(file)? {
         for (id, shape) in object_entries(page) {
             if id == shape_id {
-                return Some(shape);
+                return Ok(Some(shape));
             }
         }
     }
-    None
+    Ok(None)
 }
 
 /// `x=… y=… width=… height=…` of a shape, `?` for a missing number.

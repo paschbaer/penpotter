@@ -30,7 +30,7 @@ pub fn set_attr(
     let mut lines = Vec::new();
     let before = get_file(http, config, file_id)?;
     let revision = files::parse_revision(&before)?;
-    let shape = files::find_shape(&before, shape_id).ok_or_else(|| {
+    let shape = files::find_shape(&before, shape_id)?.ok_or_else(|| {
         PenpotterError::new(
             penpotter_core::ErrorCode::InvalidArguments,
             format!("shape {shape_id} is not in file {file_id}"),
@@ -59,7 +59,7 @@ pub fn set_attr(
         "file after: revn={} vern={}",
         after_revision.revn, after_revision.vern
     ));
-    if let Some(stored) = files::find_shape_object(&after, shape_id) {
+    if let Some(stored) = files::find_shape_object(&after, shape_id)? {
         lines.push(format!("shape: {stored}"));
     }
     Ok(lines.join("\n"))
@@ -79,14 +79,14 @@ pub fn transit_probe(
     let mut lines = Vec::new();
     let before = get_file(http, config, file_id)?;
     let revision = files::parse_revision(&before)?;
-    let shape = files::find_shape(&before, shape_id).ok_or_else(|| {
+    let shape = files::find_shape(&before, shape_id)?.ok_or_else(|| {
         PenpotterError::new(
             penpotter_core::ErrorCode::InvalidArguments,
             format!("shape {shape_id} is not in file {file_id}"),
             false,
         )
     })?;
-    let stored = files::find_shape_object(&before, shape_id).ok_or_else(|| {
+    let stored = files::find_shape_object(&before, shape_id)?.ok_or_else(|| {
         PenpotterError::new(
             penpotter_core::ErrorCode::InvalidArguments,
             format!("shape {shape_id} is not in file {file_id}"),
@@ -126,7 +126,7 @@ pub fn transit_probe(
         "file after: revn={} vern={}",
         after_revision.revn, after_revision.vern
     ));
-    if let Some(after_shape) = files::find_shape_object(&after, shape_id) {
+    if let Some(after_shape) = files::find_shape_object(&after, shape_id)? {
         lines.push(format!("shape: {after_shape}"));
     }
     Ok(lines.join("\n"))
@@ -174,14 +174,14 @@ pub fn reg_objects_probe(
     let mut lines = Vec::new();
     let before = get_file(http, config, file_id)?;
     let revision = files::parse_revision(&before)?;
-    let shape = files::find_shape(&before, shape_id).ok_or_else(|| {
+    let shape = files::find_shape(&before, shape_id)?.ok_or_else(|| {
         PenpotterError::new(
             penpotter_core::ErrorCode::InvalidArguments,
             format!("shape {shape_id} is not in file {file_id}"),
             false,
         )
     })?;
-    let stored = files::find_shape_object(&before, shape_id).ok_or_else(|| {
+    let stored = files::find_shape_object(&before, shape_id)?.ok_or_else(|| {
         PenpotterError::new(
             penpotter_core::ErrorCode::InvalidArguments,
             format!("shape {shape_id} is not in file {file_id}"),
@@ -229,7 +229,7 @@ pub fn reg_objects_probe(
         "file after: revn={} vern={}",
         after_revision.revn, after_revision.vern
     ));
-    if let Some(after_shape) = files::find_shape_object(&after, shape_id) {
+    if let Some(after_shape) = files::find_shape_object(&after, shape_id)? {
         lines.push(format!("shape: {after_shape}"));
     }
     Ok(lines.join("\n"))

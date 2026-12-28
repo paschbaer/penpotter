@@ -340,7 +340,7 @@
   },
   {
     "name": "penpot_set_shape_geometry",
-    "description": "Move or resize one unrotated leaf shape (one Transit mod-obj change, verified by reading the file back).",
+    "description": "Move or resize one unrotated leaf shape: at least one of x, y, width, height is required (one Transit mod-obj change, verified by reading the file back).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -372,6 +372,12 @@
         }
       },
       "required": ["fileId", "shapeId"],
+      "anyOf": [
+        { "required": ["x"] },
+        { "required": ["y"] },
+        { "required": ["width"] },
+        { "required": ["height"] }
+      ],
       "additionalProperties": false
     }
   }

@@ -7,6 +7,7 @@ mod support;
 use std::sync::Arc;
 
 use penpotter_adapter_penpot::rpc::PenpotCommand;
+use penpotter_adapter_penpot::shapes;
 use penpotter_adapter_penpot::PenpotDispatcher;
 use penpotter_core::ToolDispatcher;
 use serde_json::{json, Map, Value};
@@ -23,24 +24,35 @@ fn catalog() -> Vec<Value> {
     parsed.as_array().expect("catalog is an array").clone()
 }
 
+/// Every advertised `penpot_*` tool: the RPC-backed ones and the semantic
+/// shape tools (`shapes::is_tool`).
 fn penpot_entries() -> Vec<Value> {
     catalog()
         .into_iter()
         .filter(|entry| {
             entry["name"]
                 .as_str()
-                .map(|name| PenpotCommand::from_tool_name(name).is_some())
+                .map(|name| {
+                    PenpotCommand::from_tool_name(name).is_some() || shapes::is_tool(name)
+                })
                 .unwrap_or(false)
         })
         .collect()
 }
 
+/// Whether the tool is one of the semantic shape tools, which read a file
+/// before they can answer and therefore need a readable fake answer.
+fn is_shape_tool(name: &str) -> bool {
+    shapes::is_tool(name)
+}
+
 /// A schema-conformant value for one declared property.
 fn sample(property: &Value) -> Value {
-    if property["type"] == json!("boolean") {
-        json!(true)
-    } else {
-        json!("value-1")
+    match property["type"].as_str() {
+        Some("boolean") => json!(true),
+        Some("integer") => json!(1),
+        Some("number") => json!(2.0),
+        _ => json!("value-1"),
     }
 }
 
@@ -66,13 +78,21 @@ fn every_advertised_property_is_accepted_by_the_mapper() {
         let dispatcher = support::dispatcher(Arc::clone(&http));
 
         let result = call(&dispatcher, name, &args_from_schema(&entry));
+        let text = support::text_of(&result);
 
-        assert!(
-            !support::is_error(&result),
-            "{name} rejected its own advertised arguments: {}",
-            support::text_of(&result)
-        );
-        assert_eq!(http.calls().len(), 1, "{name} made no request");
+        if is_shape_tool(name) {
+            // A shape tool reads the file first; the fake answer is empty, so
+            // only the argument acceptance can be judged here.
+            assert!(!text.contains("unknown argument"), "{name}: {text}");
+            assert!(!text.contains("missing required argument"), "{name}: {text}");
+            assert!(!http.calls().is_empty(), "{name} made no request");
+        } else {
+            assert!(
+                !support::is_error(&result),
+                "{name} rejected its own advertised arguments: {text}"
+            );
+            assert_eq!(http.calls().len(), 1, "{name} made no request");
+        }
     }
 }
 
@@ -131,13 +151,13 @@ fn the_declared_required_keys_are_exactly_what_the_mapper_requires() {
             let http = Arc::new(RecordingHttp::ok(json!({})));
             let dispatcher = support::dispatcher(Arc::clone(&http));
             let result = call(&dispatcher, name, &args);
-            let ok = !support::is_error(&result);
-            let must_fail = required.contains(key);
+            let text = support::text_of(&result);
+            let missing = text.contains("missing required argument");
             assert_eq!(
-                ok, !must_fail,
-                "{name}: dropping {key} (schema type {}) gave {}",
-                schema["type"],
-                support::text_of(&result)
+                missing,
+                required.contains(key),
+                "{name}: dropping {key} (schema type {}) gave {text}",
+                schema["type"]
             );
         }
     }

@@ -366,7 +366,7 @@ fn raw_shape(
     shape_id: &str,
 ) -> Result<String, penpotter_core::PenpotterError> {
     let file = penpotter_adapter_penpot::change::get_file(transport, config, file_id)?;
-    match penpotter_adapter_penpot::files::find_shape_object(&file, shape_id) {
+    match penpotter_adapter_penpot::files::find_shape_object(&file, shape_id)? {
         Some(shape) => Ok(shape.to_string()),
         None => Err(penpotter_core::PenpotterError::new(
             penpotter_core::ErrorCode::InvalidArguments,

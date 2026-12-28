@@ -11,8 +11,7 @@
 //!
 //! - keywords as `"~:name"`, UUIDs as `"~u<uuid>"`;
 //! - tagged values as `["~#tag", rep]`;
-//! - maps in the array form `["^ ", key, value, ...]` with keyword keys;
-//! - strings escaped with a leading `~` when they start with `~`, `^` or `` ` ``.
+//! - maps in the array form `["^ ", key, value, ...]` with keyword keys.
 
 use serde_json::{json, Value};
 
@@ -33,12 +32,16 @@ pub fn uuid(id: &str) -> Value {
     Value::String(format!("~u{id}"))
 }
 
-/// A string, escaped the way Transit requires (a leading `~` marks a code).
-pub fn string(text: &str) -> Value {
-    match text.chars().next() {
-        Some('~') | Some('^') | Some('`') => Value::String(format!("~{text}")),
-        _ => Value::String(text.to_string()),
-    }
+/// Whether `id` is a hyphenated UUID (8-4-4-4-12 hex digits) — the only shape
+/// Penpot's `::sm/uuid` accepts and a `~u` Transit code can carry.
+pub fn is_uuid(id: &str) -> bool {
+    const GROUPS: [usize; 5] = [8, 4, 4, 4, 12];
+    let parts: Vec<&str> = id.split('-').collect();
+    parts.len() == GROUPS.len()
+        && parts
+            .iter()
+            .zip(GROUPS)
+            .all(|(part, len)| part.len() == len && part.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 /// A tagged value: `["~#tag", rep]`.

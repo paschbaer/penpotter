@@ -139,10 +139,10 @@ fn get_shape(
 
     let file = change::get_file(http, config, &file_id)?;
     let revision = files::parse_revision(&file)?;
-    let page_id = files::find_shape(&file, &shape_id)
+    let page_id = files::find_shape(&file, &shape_id)?
         .map(|shape| shape.page_id)
         .ok_or_else(|| not_found("penpot_get_shape", &shape_id, &revision.id))?;
-    let shape = files::find_shape_object(&file, &shape_id)
+    let shape = files::find_shape_object(&file, &shape_id)?
         .ok_or_else(|| not_found("penpot_get_shape", &shape_id, &revision.id))?;
     Ok(json!({
         "fileId": revision.id,
@@ -185,7 +185,7 @@ fn rename_shape(
 
     let before = change::get_file(http, config, &file_id)?;
     let revision = files::parse_revision(&before)?;
-    let shape = files::find_shape(&before, &shape_id)
+    let shape = files::find_shape(&before, &shape_id)?
         .ok_or_else(|| not_found("penpot_rename_shape", &shape_id, &revision.id))?;
     let edit = files::mod_obj_set(&shape.page_id, &shape.id, "name", json!(name.clone()));
     let session_id = files::new_session_id()?;
@@ -193,7 +193,7 @@ fn rename_shape(
 
     let after = change::get_file(http, config, &file_id)?;
     let after_revision = files::parse_revision(&after)?;
-    let observed = files::find_shape(&after, &shape_id).map(|shape| shape.name);
+    let observed = files::find_shape(&after, &shape_id)?.map(|shape| shape.name);
     let verified = observed.as_deref() == Some(name.as_str());
     Ok(json!({
         "fileId": after_revision.id,
@@ -242,16 +242,25 @@ fn create_rect(
         )));
     };
     let frame_id = match frame_wanted {
-        Some(wanted) => match files::find_shape_object(&before, &wanted) {
-            Some(shape) if shape.get("type").and_then(Value::as_str) == Some("frame") => wanted,
-            Some(_) => return Err(args.invalid(&format!("shape {wanted} is not a frame"))),
-            None => {
+        Some(wanted) => {
+            let Some(frame) = files::find_shape_object(&before, &wanted)? else {
                 return Err(args.invalid(&format!(
                     "frame {wanted} is not in file {}",
                     revision.id
-                )))
+                )));
+            };
+            if frame.get("type").and_then(Value::as_str) != Some("frame") {
+                return Err(args.invalid(&format!("shape {wanted} is not a frame")));
             }
-        },
+            // A frame of another page would make an inconsistent add-obj.
+            let frame_page = files::find_shape(&before, &wanted)?.map(|shape| shape.page_id);
+            if frame_page.as_deref() != Some(page_id.as_str()) {
+                return Err(args.invalid(&format!(
+                    "frame {wanted} is not on page {page_id}"
+                )));
+            }
+            wanted
+        }
         None => root_frame,
     };
 
@@ -273,7 +282,7 @@ fn create_rect(
         "y": rect.y,
         "width": rect.width,
         "height": rect.height,
-        "verified": files::find_shape_object(&after, &shape_id).is_some(),
+        "verified": files::find_shape_object(&after, &shape_id)?.is_some(),
         "revnBefore": revision.revn,
         "revnAfter": after_revision.revn,
     }))
@@ -295,10 +304,10 @@ fn set_shape_geometry(
 
     let before = change::get_file(http, config, &file_id)?;
     let revision = files::parse_revision(&before)?;
-    let page_id = files::find_shape(&before, &shape_id)
+    let page_id = files::find_shape(&before, &shape_id)?
         .map(|shape| shape.page_id)
         .ok_or_else(|| not_found("penpot_set_shape_geometry", &shape_id, &revision.id))?;
-    let shape = files::find_shape_object(&before, &shape_id)
+    let shape = files::find_shape_object(&before, &shape_id)?
         .ok_or_else(|| not_found("penpot_set_shape_geometry", &shape_id, &revision.id))?;
     let Some(stored) = geometry::shape_box(shape) else {
         return Err(args.invalid(&format!("shape {shape_id} carries no numeric box")));
@@ -334,7 +343,7 @@ fn set_shape_geometry(
 
     let after = change::get_file(http, config, &file_id)?;
     let after_revision = files::parse_revision(&after)?;
-    let verified = files::find_shape_object(&after, &shape_id)
+    let verified = files::find_shape_object(&after, &shape_id)?
         .is_some_and(|stored| geometry::geometry_matches(stored, rect));
     Ok(json!({
         "fileId": after_revision.id,

@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 
-use penpotter_core::PenpotterError;
+use penpotter_core::{ErrorCode, PenpotterError};
 
 use crate::config::PenpotConfig;
 use crate::files::{self, FileRevision};
@@ -148,6 +148,15 @@ pub fn update_file_transit(
     revision: &FileRevision,
     changes: &[Value],
 ) -> Result<Value, PenpotterError> {
+    for (key, value) in [("fileId", file_id), ("sessionId", session_id)] {
+        if !transit::is_uuid(value) {
+            return Err(PenpotterError::new(
+                ErrorCode::InvalidArguments,
+                format!("update-file: {key} {value} is not a UUID"),
+                false,
+            ));
+        }
+    }
     let body = transit::update_file_body(
         file_id,
         session_id,
