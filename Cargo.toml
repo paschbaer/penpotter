@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/penpotter-adapter-penpot",
     "crates/penpotter-core",
     "crates/penpotter-mcp-server",
 ]

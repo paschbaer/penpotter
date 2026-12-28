@@ -7,5 +7,69 @@
       "properties": {},
       "additionalProperties": false
     }
+  },
+  {
+    "name": "penpot_get_file",
+    "description": "Fetch one Penpot file by id through the Penpot REST API (get-file).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "description": "Penpot file id."
+        }
+      },
+      "required": ["fileId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_get_project_files",
+    "description": "List the files of one Penpot project through the Penpot REST API (get-project-files).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "description": "Penpot project id."
+        }
+      },
+      "required": ["projectId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_get_projects",
+    "description": "List the projects of one Penpot team through the Penpot REST API (get-projects).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "teamId": {
+          "type": "string",
+          "description": "Penpot team id."
+        }
+      },
+      "required": ["teamId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_search_files",
+    "description": "Search files of one Penpot team through the Penpot REST API (search-files).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "teamId": {
+          "type": "string",
+          "description": "Penpot team id."
+        },
+        "searchTerm": {
+          "type": "string",
+          "description": "Optional search term."
+        }
+      },
+      "required": ["teamId"],
+      "additionalProperties": false
+    }
   }
 ]

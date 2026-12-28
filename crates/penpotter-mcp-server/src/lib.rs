@@ -7,6 +7,7 @@
 pub mod http;
 pub mod progress_stream;
 pub mod registration;
+pub mod routing;
 pub mod sse;
 pub mod startup;
 pub mod stdio;

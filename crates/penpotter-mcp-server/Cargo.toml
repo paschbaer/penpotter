@@ -15,6 +15,7 @@ name = "catalog-dump"
 path = "src/bin/catalog_dump.rs"
 
 [dependencies]
+penpotter-adapter-penpot = { path = "../penpotter-adapter-penpot" }
 penpotter-core = { path = "../penpotter-core" }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

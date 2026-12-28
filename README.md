@@ -1,28 +1,43 @@
 # penpotter — penpotter MCP server
 
-MCP server for the Penpot REST API (v2.17). P1 scaffolds the protocol and
-transport layer: the server speaks MCP over stdio, streamable HTTP and the
-legacy HTTP+SSE transport, serves a frozen tool catalog and dispatches every
-`tools/call` through the `penpotter_core::ToolDispatcher` port.
+MCP server for the Penpot REST API (v2.17). The server speaks MCP over stdio,
+streamable HTTP and the legacy HTTP+SSE transport, serves a frozen tool catalog
+and dispatches every `tools/call` through the `penpotter_core::ToolDispatcher`
+port.
 
 ## Layout
 
 ```text
 crates/
-  penpotter-core/         ports: ToolDispatcher, ToolCatalog, ProgressSink*, PenpotterError
-  penpotter-mcp-server/   protocol layer: wire, stdio, http (+auth/media/progress), sse, startup, registration
-  penpotter-adapter-penpot/  (P2) Penpot REST API adapter
+  penpotter-core/           ports: ToolDispatcher, ToolCatalog, ProgressSink*, PenpotterError
+  penpotter-adapter-penpot/ Penpot REST API mapping behind the PenpotHttp port
+  penpotter-mcp-server/     protocol layer: wire, stdio, http (+auth/media/progress), sse, startup, registration, routing
 ```
 
-The server crate depends only on the port crate; the composition root
-(`src/main.rs`) wires the concrete dispatcher. P1 ships one stub tool,
-`penpotter_info`; the Penpot REST client arrives in P2.
+Crate direction: `penpotter-mcp-server` (composition root) → `penpotter-core`
+(ports) and `penpotter-adapter-penpot` (adapter) → `penpotter-core`. The adapter
+never opens a socket itself: the HTTP client sits behind the `PenpotHttp` port.
+This build wires `UnavailableTransport`, which reports
+`upstream.transport_unavailable` — a TLS-capable client is a follow-up.
 
 ## Tools
 
-| Tool | Status | Behaviour |
+| Tool | Penpot RPC | Arguments (camelCase) |
 |---|---|---|
-| `penpotter_info` | P1 stub | returns server name, version and transport as JSON text |
+| `penpotter_info` | — | none; returns server name, version and transport |
+| `penpot_get_file` | `get-file` | `fileId` (required) |
+| `penpot_get_project_files` | `get-project-files` | `projectId` (required) |
+| `penpot_get_projects` | `get-projects` | `teamId` (required) |
+| `penpot_search_files` | `search-files` | `teamId` (required), `searchTerm` (optional) |
+
+Each Penpot tool posts to `<base>/api/main/<rpc>` with a kebab-case JSON body
+(`team-id`, `file-id`, `project-id`, `search-term`) and the
+`Authorization: Token <token>` header. Unknown arguments are rejected with
+`contract.invalid_arguments`; a successful answer is returned verbatim as JSON
+text. Errors map onto contract codes: `upstream.unauthorized` (401/403),
+`upstream.error` (other non-2xx; 5xx and 429 are retryable),
+`upstream.transport_unavailable` (no client wired), `contract.configuration_missing`
+(no token).
 
 The frozen catalog lives in `test-fixtures/tool-catalog.json` and is embedded at
 compile time (`registration::CATALOG_JSON`); a drift test asserts both copies
@@ -51,6 +66,8 @@ Bearer auth: set `PENPOTTER_AUTH_TOKEN` and every HTTP endpoint requires
 
 | Variable | Default | Role |
 |---|---|---|
+| `PENPOTTER_PENPOT_TOKEN` | unset | Penpot access token (`Authorization: Token …`); required for every `penpot_*` call |
+| `PENPOTTER_PENPOT_BASE_URL` | `https://design.penpot.app` | Penpot origin override |
 | `PENPOTTER_BIND_HOST` | `127.0.0.1` | bind host; a non-loopback host is refused unless opted in |
 | `PENPOTTER_ALLOW_NON_LOOPBACK` | unset | operator opt-in (`1`/`true`) for a non-loopback bind host (containers) |
 | `PORT` | `3003` | HTTP listen port |

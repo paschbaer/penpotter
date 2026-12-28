@@ -1,0 +1,14 @@
+[package]
+name = "penpotter-adapter-penpot"
+description = "penpotter Penpot REST API (v2.17) adapter: RPC request/response mapping behind the PenpotHttp port"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+penpotter-core = { path = "../penpotter-core" }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

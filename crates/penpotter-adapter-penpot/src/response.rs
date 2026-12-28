@@ -1,0 +1,68 @@
+//! Response mapping: one Penpot answer becomes either a success tool result
+//! or a contract error.
+
+use penpotter_core::{ErrorCode, PenpotterError};
+use serde_json::{json, Value};
+
+use crate::transport::{PenpotResponse, TransportError};
+
+/// Characters kept from a non-Penpot error body before it is truncated.
+const EXCERPT_CHARS: usize = 300;
+
+/// Maps a decoded Penpot response onto an MCP tool result.
+///
+/// A 2xx answer is returned verbatim as JSON text; anything else becomes a
+/// typed error. Unauthorized is never retryable, 5xx and 429 are retryable.
+pub fn map_response(response: &PenpotResponse) -> Result<Value, PenpotterError> {
+    if (200..300).contains(&response.status) {
+        return Ok(json!({
+            "content": [{
+                "type": "text",
+                "text": response.body.to_string(),
+            }],
+        }));
+    }
+    Err(error_for_status(response.status, &response.body))
+}
+
+/// Builds the error for a non-2xx status.
+pub fn error_for_status(status: u16, body: &Value) -> PenpotterError {
+    let message = penpot_message(status, body);
+    match status {
+        401 | 403 => PenpotterError::new(ErrorCode::UpstreamUnauthorized, message, false),
+        429 => PenpotterError::new(ErrorCode::UpstreamFailed, message, true),
+        s if s >= 500 => PenpotterError::new(ErrorCode::UpstreamFailed, message, true),
+        _ => PenpotterError::new(ErrorCode::UpstreamFailed, message, false),
+    }
+}
+
+/// Projects a transport failure into the contract error space.
+pub fn from_transport_error(error: TransportError) -> PenpotterError {
+    match error {
+        TransportError::Unavailable(reason) => {
+            PenpotterError::new(ErrorCode::TransportUnavailable, reason, false)
+        }
+        TransportError::Timeout(reason) => {
+            PenpotterError::new(ErrorCode::UpstreamFailed, reason, true)
+        }
+        TransportError::Protocol(reason) => {
+            PenpotterError::new(ErrorCode::UpstreamFailed, reason, false)
+        }
+    }
+}
+
+/// Penpot errors carry `type`, `code` and an optional `hint`; anything else is
+/// reported as a truncated body excerpt.
+fn penpot_message(status: u16, body: &Value) -> String {
+    let kind = body.get("type").and_then(Value::as_str);
+    let code = body.get("code").and_then(Value::as_str);
+    let hint = body.get("hint").and_then(Value::as_str);
+    if let (Some(kind), Some(code)) = (kind, code) {
+        return match hint {
+            Some(hint) => format!("penpot {kind}: {code} ({hint})"),
+            None => format!("penpot {kind}: {code}"),
+        };
+    }
+    let excerpt: String = body.to_string().chars().take(EXCERPT_CHARS).collect();
+    format!("penpot answered HTTP {status}: {excerpt}")
+}

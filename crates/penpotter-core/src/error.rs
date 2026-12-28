@@ -8,8 +8,12 @@ use serde_json::{json, Value};
 pub enum ErrorCode {
     CatalogInvalid,
     CatalogNotFound,
+    ConfigurationMissing,
     ToolNotFound,
     InvalidArguments,
+    TransportUnavailable,
+    UpstreamUnauthorized,
+    UpstreamFailed,
     Internal,
 }
 
@@ -19,8 +23,12 @@ impl ErrorCode {
         match self {
             ErrorCode::CatalogInvalid => "contract.catalog_invalid",
             ErrorCode::CatalogNotFound => "contract.catalog_not_found",
+            ErrorCode::ConfigurationMissing => "contract.configuration_missing",
             ErrorCode::ToolNotFound => "contract.unsupported_function",
             ErrorCode::InvalidArguments => "contract.invalid_arguments",
+            ErrorCode::TransportUnavailable => "upstream.transport_unavailable",
+            ErrorCode::UpstreamUnauthorized => "upstream.unauthorized",
+            ErrorCode::UpstreamFailed => "upstream.error",
             ErrorCode::Internal => "internal.error",
         }
     }

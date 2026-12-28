@@ -12,9 +12,11 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
 
+use penpotter_adapter_penpot::{PenpotDispatcher, PenpotHttp, UnavailableTransport};
 use penpotter_core::ToolDispatcher;
 use penpotter_mcp_server::http::{self, HttpState};
 use penpotter_mcp_server::registration::{self, ToolRegistry};
+use penpotter_mcp_server::routing::RoutingDispatcher;
 use penpotter_mcp_server::sse::audit::StderrAudit;
 use penpotter_mcp_server::sse::dispatch::WireDispatch;
 use penpotter_mcp_server::sse::session::Limits;
@@ -23,6 +25,10 @@ use penpotter_mcp_server::startup::{self, StartupConfig, Transport};
 use penpotter_mcp_server::stdio;
 use penpotter_mcp_server::stub::StubDispatcher;
 use serde_json::Value;
+
+/// Tool names answered by the identity dispatcher; everything else belongs to
+/// the Penpot backend.
+const IDENTITY_TOOLS: [&str; 1] = ["penpotter_info"];
 
 fn fatal(msg: &str) -> ! {
     let _ = writeln!(std::io::stderr(), "fatal: {msg}");
@@ -37,6 +43,21 @@ fn build_registry(catalog_path: Option<&str>) -> ToolRegistry {
         },
         None => registration::embedded(),
     }
+}
+
+/// Wires the composed dispatcher: `penpotter_info` answers locally, every other
+/// tool is routed to the Penpot REST adapter (which reports missing credentials
+/// per call instead of failing at startup).
+fn build_dispatcher(transport: &'static str) -> Arc<dyn ToolDispatcher> {
+    let http: Arc<dyn PenpotHttp> = Arc::new(UnavailableTransport::new(
+        "no HTTPS client is wired in this build; the Penpot adapter maps requests only",
+    ));
+    let backend: Arc<dyn ToolDispatcher> = Arc::new(PenpotDispatcher::from_env(http));
+    Arc::new(RoutingDispatcher::new(
+        Arc::new(StubDispatcher::new(transport)),
+        IDENTITY_TOOLS.to_vec(),
+        backend,
+    ))
 }
 
 fn main() {
@@ -88,7 +109,7 @@ fn run_http(catalog_path: Option<&str>) {
     };
     let registry = build_registry(catalog_path);
     let tools: Value = registry.tools_list_value();
-    let dispatcher: Arc<dyn ToolDispatcher> = Arc::new(StubDispatcher::new("http"));
+    let dispatcher: Arc<dyn ToolDispatcher> = build_dispatcher("http");
     let limits = match Limits::new(
         cfg.sse_max_sessions,
         Duration::from_millis(cfg.sse_session_idle_ms),
@@ -129,6 +150,6 @@ fn run_http(catalog_path: Option<&str>) {
 fn run_stdio(catalog_path: Option<&str>) {
     let registry = build_registry(catalog_path);
     let tools = registry.tools_list_value();
-    let dispatcher: Arc<dyn ToolDispatcher> = Arc::new(StubDispatcher::new("stdio"));
+    let dispatcher: Arc<dyn ToolDispatcher> = build_dispatcher("stdio");
     stdio::run(&dispatcher, &tools);
 }

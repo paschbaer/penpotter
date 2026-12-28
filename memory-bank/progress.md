@@ -2,7 +2,7 @@
 
 ## Overall Status
 
-**Phase:** P1 complete (scaffold + review findings resolved); P2 next.
+**Phase:** P2 adapter mapping layer complete; real HTTP client outstanding.
 
 ## Completed
 
@@ -11,25 +11,28 @@
 - [x] P1 scaffold: `penpotter-core` ports, `penpotter-mcp-server` transports
       (stdio, streamable HTTP, legacy HTTP+SSE), startup env contract, frozen
       catalog, `penpotter_info` stub tool.
-- [x] P1 independent review (18 findings, none high/critical).
-- [x] Medium review findings fixed (F-P1-1 … F-P1-8); lows F-P1-9 … F-P1-11
-      fixed; remaining low/info entries tracked in `remaining-work-plan.md`.
-- [x] `arch-gate` requirement relaxed to `required: false`.
+- [x] P1 independent review (18 findings, none high/critical) and the fix round.
+- [x] P2: `penpotter-adapter-penpot` — RPC catalog (get-file,
+      get-project-files, get-projects, search-files), argument mapping,
+      response/error mapping, config resolution, `PenpotDispatcher`,
+      `RoutingDispatcher` in the server crate, catalog extended with 4 tools.
 
 ## In Progress
 
-- [ ] P2: Penpot REST API adapter crate.
+- (none)
 
 ## Planned
 
-- [ ] Real Penpot tool catalog replacing `penpotter_info`.
-- [ ] Penpot token configuration (env), documented in `README.md`.
+- [ ] Real `PenpotHttp` implementation (TLS client dependency decision).
+- [ ] Further Penpot RPCs (writes, teams) as the catalog grows.
 - [ ] Re-enable `arch-gate` once the workspace is GitNexus-indexed.
 
 ## Known Issues
 
-- `gitnexus-reindex` failed during the P1 completion gate (CLI exit 1) and the
-  workspace has no GitNexus index, so `arch-gate` cannot run.
+- `UnavailableTransport` is wired: `penpot_*` calls answer
+  `upstream.transport_unavailable` until a real client exists.
+- `gitnexus-reindex` failed in the P1 completion gate; no index for this
+  workspace yet.
 
 ## Milestones
 
@@ -39,10 +42,11 @@
 
 ### Milestone 2: Penpot REST adapter (P2)
 
-**Status:** Planned.
+**Status:** Mapping layer completed — 108 tests green, clippy clean. Real HTTP
+client outstanding.
 
 ## Change Log
 
-- 2026-12-28: P1 implemented in a plain guidance workflow session
-  (`session-4825140c-7930-4c8a-baa2-c7da6439241a`), followed by the review
-  fix round (this change).
+- 2026-12-28: P1 implemented in a plain guidance workflow, review findings
+  fixed in a follow-up commit.
+- 2026-12-28: P2 adapter mapping layer, catalog extension, routing dispatcher.

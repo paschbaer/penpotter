@@ -345,6 +345,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "penpotter-adapter-penpot"
+version = "0.1.0"
+dependencies = [
+ "penpotter-core",
+ "serde_json",
+]
+
+[[package]]
 name = "penpotter-core"
 version = "0.1.0"
 dependencies = [
@@ -358,6 +366,7 @@ dependencies = [
  "axum",
  "getrandom 0.2.17",
  "http-body-util",
+ "penpotter-adapter-penpot",
  "penpotter-core",
  "serde_json",
  "sha2",

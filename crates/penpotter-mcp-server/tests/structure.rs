@@ -25,8 +25,14 @@ fn source_files() -> Vec<PathBuf> {
     let root = workspace_root();
     let mut files = Vec::new();
     rust_sources(&root.join("crates/penpotter-core/src"), &mut files);
+    rust_sources(&root.join("crates/penpotter-adapter-penpot/src"), &mut files);
     rust_sources(&root.join("crates/penpotter-mcp-server/src"), &mut files);
     files
+}
+
+fn manifest(name: &str) -> String {
+    std::fs::read_to_string(workspace_root().join("crates").join(name).join("Cargo.toml"))
+        .expect("manifest readable")
 }
 
 #[test]
@@ -61,19 +67,32 @@ fn no_source_file_references_the_removed_scaffold_origin() {
 
 #[test]
 fn crate_dependencies_point_from_the_server_to_the_ports_only() {
-    let root = workspace_root();
-    let server_manifest =
-        std::fs::read_to_string(root.join("crates/penpotter-mcp-server/Cargo.toml"))
-            .expect("server manifest readable");
-    let core_manifest = std::fs::read_to_string(root.join("crates/penpotter-core/Cargo.toml"))
-        .expect("core manifest readable");
+    let server_manifest = manifest("penpotter-mcp-server");
+    let core_manifest = manifest("penpotter-core");
+    let adapter_manifest = manifest("penpotter-adapter-penpot");
 
     assert!(
         server_manifest.contains("penpotter-core"),
         "the server crate must depend on the port crate"
     );
     assert!(
+        server_manifest.contains("penpotter-adapter-penpot"),
+        "the composition root wires the Penpot adapter"
+    );
+    assert!(
         !core_manifest.contains("penpotter-mcp-server"),
         "the port crate must not depend on the server crate"
+    );
+    assert!(
+        !core_manifest.contains("penpotter-adapter-penpot"),
+        "the port crate must not depend on an adapter"
+    );
+    assert!(
+        adapter_manifest.contains("penpotter-core"),
+        "the adapter depends on the ports it implements"
+    );
+    assert!(
+        !adapter_manifest.contains("penpotter-mcp-server"),
+        "the adapter must not depend on the server crate"
     );
 }
