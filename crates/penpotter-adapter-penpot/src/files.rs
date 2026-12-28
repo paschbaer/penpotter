@@ -74,8 +74,10 @@ fn page_entries(file: &Value) -> Result<Vec<(String, &Value)>, PenpotterError> {
     let data = file
         .get("data")
         .ok_or_else(|| protocol("file answer has no `data` object"))?;
-    if let Some(index) = data.get("pages-index").and_then(Value::as_object) {
-        return Ok(index.iter().map(|(id, page)| (id.clone(), page)).collect());
+    for key in ["pagesIndex", "pages-index"] {
+        if let Some(index) = data.get(key).and_then(Value::as_object) {
+            return Ok(index.iter().map(|(id, page)| (id.clone(), page)).collect());
+        }
     }
     if let Some(list) = data.get("pages").and_then(Value::as_array) {
         let mut out = Vec::with_capacity(list.len());
@@ -90,7 +92,7 @@ fn page_entries(file: &Value) -> Result<Vec<(String, &Value)>, PenpotterError> {
         return Ok(out);
     }
     Err(protocol(
-        "file answer has neither `data.pages-index` nor `data.pages`",
+        "file answer has neither `data.pagesIndex`, `data.pages-index` nor `data.pages`",
     ))
 }
 
@@ -169,6 +171,21 @@ pub fn select_shape(file: &Value) -> Result<Option<ShapeRef>, PenpotterError> {
         }
     }
     Ok(fallback)
+}
+
+/// Every addressable shape across all pages (id, type, name, page), in file
+/// order. Used by the spike to show what a rename could target.
+pub fn list_shapes(file: &Value) -> Result<Vec<ShapeRef>, PenpotterError> {
+    let mut out = Vec::new();
+    for (page_id, page) in page_entries(file)? {
+        for (id, shape) in object_entries(page) {
+            if id == page_id {
+                continue;
+            }
+            out.push(shape_ref(&page_id, &id, shape));
+        }
+    }
+    Ok(out)
 }
 
 /// Looks up one shape by id across all pages.

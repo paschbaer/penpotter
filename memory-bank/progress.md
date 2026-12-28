@@ -26,6 +26,10 @@ a live instance outstanding.
 - [x] Spike hardening: default RPC prefix `/api/rpc/command/`
       (`PENPOTTER_PENPOT_PATH_PREFIX`), URL in upstream errors, `--probe`.
 
+- [x] Live API discovery: prefix, JSON negotiation, body keys, `pagesIndex`
+      structure (probes `--probe`, `--probe-rpcs`, `--probe-shapes`, `--inspect`).
+- [x] `--shapes`: lists the addressable shapes of a file.
+
 ## In Progress
 
 - [ ] Live run of `penpotter-spike` against a Penpot instance.

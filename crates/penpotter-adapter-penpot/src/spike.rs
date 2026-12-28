@@ -150,6 +150,34 @@ pub fn run(
     Ok(lines.join("\n"))
 }
 
+/// Lists the addressable shapes of a file (`--shapes`): one line per shape.
+pub fn list_shapes(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    file_id: &str,
+) -> Result<String, PenpotterError> {
+    let file = get_file(http, config, file_id)?;
+    let revision = files::parse_revision(&file)?;
+    let shapes = files::list_shapes(&file)?;
+    let mut lines = vec![format!(
+        "file {} revn={} vern={} shapes={}",
+        revision.id,
+        revision.revn,
+        revision.vern,
+        shapes.len()
+    )];
+    for shape in shapes.iter().take(60) {
+        lines.push(format!(
+            "  {} type={} name={:?} page={}",
+            shape.id, shape.kind, shape.name, shape.page_id
+        ));
+    }
+    if shapes.len() > 60 {
+        lines.push(format!("  … and {} more", shapes.len() - 60));
+    }
+    Ok(lines.join("\n"))
+}
+
 fn summarize(answer: &Value) -> String {
     let revn = answer.get("revn").and_then(Value::as_u64);
     let vern = answer.get("vern").and_then(Value::as_u64);

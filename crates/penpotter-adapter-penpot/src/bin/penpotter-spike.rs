@@ -31,6 +31,7 @@ struct Args {
     probe_rpcs: bool,
     probe_shapes: bool,
     inspect: bool,
+    shapes: bool,
 }
 
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
@@ -39,12 +40,14 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut probe = false;
     let mut probe_rpcs = false;
     let mut probe_shapes = false;
+    let mut shapes = false;
     let mut inspect = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--probe" => probe = true,
             "--probe-rpcs" => probe_rpcs = true,
             "--probe-shapes" => probe_shapes = true,
+            "--shapes" => shapes = true,
             "--inspect" => inspect = true,
             "--file" => {
                 file_id = Some(args.next().ok_or_else(|| "--file needs a value".to_string())?);
@@ -59,8 +62,8 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
             other => return Err(format!("unknown argument: {other}\n{}", usage())),
         }
     }
-    if probe || probe_rpcs || probe_shapes || inspect {
-        return Ok(Args { file_id, rename_to, probe, probe_rpcs, probe_shapes, inspect });
+    if probe || probe_rpcs || probe_shapes || inspect || shapes {
+        return Ok(Args { file_id, rename_to, probe, probe_rpcs, probe_shapes, inspect, shapes });
     }
     match file_id {
         Some(id) => Ok(Args {
@@ -70,6 +73,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
             probe_rpcs,
             probe_shapes,
             inspect,
+            shapes,
         }),
         None => Err(format!("missing --file (or --probe)\n{}", usage())),
     }
@@ -110,6 +114,22 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let file_id = args.file_id.unwrap_or_default();
+    if args.shapes {
+        if file_id.is_empty() {
+            eprintln!("--shapes needs --file");
+            return ExitCode::from(2);
+        }
+        return match spike::list_shapes(&transport, &config, &file_id) {
+            Ok(report) => {
+                println!("{report}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if args.inspect {
         return match spike::inspect_file(&transport, &config, &file_id) {
             Ok(report) => {

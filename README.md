@@ -145,6 +145,12 @@ PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --file <file-id>
 PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --file <file-id> --rename "Spike Rectangle"
 ```
 
+`--inspect --file <id>` dumps the structure inventory of a `get-file` answer
+(typed keys, first entries) and `--shapes --file <id>` lists the addressable
+shapes (id, type, name, page). A live Penpot 2.17/2.20 answer carries the pages
+under `data.pagesIndex` (camelCase) and the page ids in `data.pages`; the parser
+accepts `pagesIndex`, `pages-index` and an array of page objects.
+
 `--probe` calls `get-teams` once per known path prefix (`/api/rpc/command/` and
 `/api/main/`) and prints the HTTP status, so a 404 immediately shows which route
 the deployment serves. `--file <id>` alone is read-only (revision, pages, first

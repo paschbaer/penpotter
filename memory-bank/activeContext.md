@@ -58,6 +58,16 @@ i.e. without a browser, a plugin or the Penpot MCP bridge.
 - `data.pages` is an array of page **ids** (strings); the page objects live in
   another key. `--inspect --file <id>` prints the structure inventory.
 
+## Live findings (Penpot design.penpot.app, 2026-12-28)
+
+- RPC path prefix is `/api/rpc/command/` (`/api/main/` answers 404).
+- `Accept: application/json` is required, otherwise Penpot answers in Transit.
+- Body keys: `id` for get-file/delete-file/delete-project/rename-*; `file-id`
+  for duplicate-file; `project-id` for get-project-files; `team-id` for
+  get-projects/search-files/create-project; `name` for create-file/rename-*.
+- `get-file` returns `data.pagesIndex` (camelCase) with the page objects and
+  `data.pages` as an array of page ids; `revn`/`vern` are top-level.
+
 ## Next Actions
 
 1. Run the spike against a real Penpot instance (needs `PENPOTTER_PENPOT_TOKEN`

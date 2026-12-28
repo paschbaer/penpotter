@@ -115,3 +115,37 @@ fn the_answer_without_data_is_reported_as_a_protocol_error() {
     let error = files::pages(&json!({ "id": "f" })).expect_err("no data");
     assert!(error.text().contains("`data`"), "{}", error.text());
 }
+
+#[test]
+fn the_camel_case_pages_index_is_accepted() {
+    // Observed live: the answer carries `data.pagesIndex` (camelCase) with a
+    // `data.pages` array of page ids beside it.
+    let file = json!({
+        "id": "file-1",
+        "revn": 63,
+        "vern": 0,
+        "data": {
+            "pages": ["page-1"],
+            "pagesIndex": {
+                "page-1": {
+                    "id": "page-1",
+                    "name": "Page 1",
+                    "objects": {
+                        "page-1": { "id": "page-1", "type": "frame", "name": "Root" },
+                        "rect-1": { "id": "rect-1", "type": "rect", "name": "Card" }
+                    }
+                }
+            }
+        }
+    });
+
+    let pages = files::pages(&file).expect("pages listed");
+    assert_eq!(pages.len(), 1);
+    assert_eq!(pages[0].id, "page-1");
+    assert_eq!(pages[0].name, "Page 1");
+    assert_eq!(pages[0].objects, 2);
+
+    let shapes = files::list_shapes(&file).expect("shapes listed");
+    let names: Vec<&str> = shapes.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, vec!["Card"], "the root frame is not addressable");
+}
