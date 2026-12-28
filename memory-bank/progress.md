@@ -2,7 +2,7 @@
 
 ## Overall Status
 
-**Phase:** P2 adapter mapping layer complete; real HTTP client outstanding.
+**Phase:** P2 complete (adapter mapping layer + real HTTPS transport).
 
 ## Completed
 
@@ -16,6 +16,12 @@
       get-project-files, get-projects, search-files), argument mapping,
       response/error mapping, config resolution, `PenpotDispatcher`,
       `RoutingDispatcher` in the server crate, catalog extended with 4 tools.
+- [x] Real HTTPS transport: `ReqwestTransport` (blocking reqwest + rustls,
+      30 s timeout) wired at the composition root, `UnavailableTransport` kept
+      as fallback; loopback request/response tests cover token header, error
+      bodies, non-JSON answers, empty bodies and timeouts.
+- [x] `PENPOTTER_PENPOT_TOKEN` / `PENPOTTER_PENPOT_BASE_URL` added to the
+      startup env inventory and the pinned fixture.
 
 ## In Progress
 
@@ -23,16 +29,17 @@
 
 ## Planned
 
-- [ ] Real `PenpotHttp` implementation (TLS client dependency decision).
 - [ ] Further Penpot RPCs (writes, teams) as the catalog grows.
 - [ ] Re-enable `arch-gate` once the workspace is GitNexus-indexed.
+- [ ] Optional `PENPOTTER_PENPOT_TIMEOUT_MS` override.
 
 ## Known Issues
 
-- `UnavailableTransport` is wired: `penpot_*` calls answer
-  `upstream.transport_unavailable` until a real client exists.
 - `gitnexus-reindex` failed in the P1 completion gate; no index for this
   workspace yet.
+- Connecting to a closed loopback port is reported as a timeout on this
+  machine (the firewall drops instead of refusing), so that case cannot be
+  asserted as `Unavailable` in tests.
 
 ## Milestones
 
@@ -42,11 +49,11 @@
 
 ### Milestone 2: Penpot REST adapter (P2)
 
-**Status:** Mapping layer completed — 108 tests green, clippy clean. Real HTTP
-client outstanding.
+**Status:** Completed — 116 tests green, clippy `-D warnings` clean.
 
 ## Change Log
 
 - 2026-12-28: P1 implemented in a plain guidance workflow, review findings
   fixed in a follow-up commit.
 - 2026-12-28: P2 adapter mapping layer, catalog extension, routing dispatcher.
+- 2026-12-28: P2 HTTPS transport (reqwest), env inventory extension.

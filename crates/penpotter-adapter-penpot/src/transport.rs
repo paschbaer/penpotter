@@ -1,8 +1,8 @@
 //! The HTTP port the adapter depends on.
 //!
-//! The adapter never opens a socket itself: a concrete client (with TLS)
-//! implements [`PenpotHttp`] and is wired at the composition root. Tests use a
-//! recording fake implementing the same port.
+//! The adapter's mapping layer never opens a socket itself: a concrete client
+//! (with TLS) implements [`PenpotHttp`] and is wired at the composition root.
+//! Tests use a recording fake implementing the same port.
 
 use serde_json::Value;
 
@@ -32,13 +32,25 @@ pub enum TransportError {
     Protocol(String),
 }
 
+impl std::fmt::Display for TransportError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TransportError::Unavailable(reason) => write!(f, "transport unavailable: {reason}"),
+            TransportError::Timeout(reason) => write!(f, "transport timeout: {reason}"),
+            TransportError::Protocol(reason) => write!(f, "transport protocol error: {reason}"),
+        }
+    }
+}
+
+impl std::error::Error for TransportError {}
+
 /// Port: sends one JSON request and returns the decoded response.
 pub trait PenpotHttp: Send + Sync {
     fn post_json(&self, request: &PenpotRequest) -> Result<PenpotResponse, TransportError>;
 }
 
-/// Placeholder transport for a build without a TLS-capable HTTP client: every
-/// call fails with [`TransportError::Unavailable`].
+/// Fallback transport used when no HTTPS client could be constructed: every
+/// call fails with [`TransportError::Unavailable`] carrying the reason.
 #[derive(Debug, Clone)]
 pub struct UnavailableTransport {
     reason: String,

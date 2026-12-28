@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/penpotter-adapter-penpot",
     "crates/penpotter-core",
     "crates/penpotter-mcp-server",
+    "crates/penpotter-adapter-penpot",
 ]
 
 [workspace.package]
@@ -34,3 +34,4 @@ tokio-stream = "0.1"
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 tempfile = "3"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }

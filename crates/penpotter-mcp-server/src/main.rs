@@ -1,8 +1,7 @@
 //! penpotter-mcp-server binary — composition root: MCP transports over the
 //! ToolDispatcher port with the frozen-catalog tool surface.
 //!
-//! Entry selection:
-//! - stdio (default) — the transcript-loop transport,
+//! Entry selection:\n//! - stdio (default) — the transcript-loop transport,
 //! - streamable HTTP — via `--http` / `--transport http` or
 //!   `PENPOTTER_TRANSPORT=http`,
 //! - `--print-startup-report` — emits the startup report JSON (field-for-field
@@ -12,7 +11,9 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
 
-use penpotter_adapter_penpot::{PenpotDispatcher, PenpotHttp, UnavailableTransport};
+use penpotter_adapter_penpot::{
+    PenpotDispatcher, PenpotHttp, ReqwestTransport, UnavailableTransport,
+};
 use penpotter_core::ToolDispatcher;
 use penpotter_mcp_server::http::{self, HttpState};
 use penpotter_mcp_server::registration::{self, ToolRegistry};
@@ -45,14 +46,27 @@ fn build_registry(catalog_path: Option<&str>) -> ToolRegistry {
     }
 }
 
+/// Builds the HTTPS transport of the Penpot adapter; when the client cannot be
+/// constructed the adapter falls back to a transport that reports the reason on
+/// every `penpot_*` call instead of failing the process.
+fn build_penpot_http() -> Arc<dyn PenpotHttp> {
+    match ReqwestTransport::with_default_timeout() {
+        Ok(transport) => Arc::new(transport),
+        Err(error) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "warning: HTTPS client unavailable ({error}); penpot_* tools will fail"
+            );
+            Arc::new(UnavailableTransport::new(error.to_string()))
+        }
+    }
+}
+
 /// Wires the composed dispatcher: `penpotter_info` answers locally, every other
 /// tool is routed to the Penpot REST adapter (which reports missing credentials
 /// per call instead of failing at startup).
 fn build_dispatcher(transport: &'static str) -> Arc<dyn ToolDispatcher> {
-    let http: Arc<dyn PenpotHttp> = Arc::new(UnavailableTransport::new(
-        "no HTTPS client is wired in this build; the Penpot adapter maps requests only",
-    ));
-    let backend: Arc<dyn ToolDispatcher> = Arc::new(PenpotDispatcher::from_env(http));
+    let backend: Arc<dyn ToolDispatcher> = Arc::new(PenpotDispatcher::from_env(build_penpot_http()));
     Arc::new(RoutingDispatcher::new(
         Arc::new(StubDispatcher::new(transport)),
         IDENTITY_TOOLS.to_vec(),

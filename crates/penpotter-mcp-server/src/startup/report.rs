@@ -38,6 +38,16 @@ pub fn env_contract() -> Value {
             "default": "stdio",
             "source": "main.rs (wants_http)",
         },
+        "PENPOTTER_PENPOT_TOKEN": {
+            "role": "Penpot access token sent as Authorization: Token <token>; required by the penpot_* tools",
+            "default": null,
+            "source": "penpotter-adapter-penpot config.rs (PenpotConfig::from_lookup)",
+        },
+        "PENPOTTER_PENPOT_BASE_URL": {
+            "role": "Penpot origin; RPC endpoints resolve to <base>/api/main/<rpc>",
+            "default": "https://design.penpot.app",
+            "source": "penpotter-adapter-penpot config.rs (PenpotConfig::from_lookup)",
+        },
         "PENPOTTER_SSE_KEEP_ALIVE_MS": {
             "role": "SSE keepalive interval during silence",
             "default": 15000,

@@ -16,9 +16,11 @@ crates/
 
 Crate direction: `penpotter-mcp-server` (composition root) → `penpotter-core`
 (ports) and `penpotter-adapter-penpot` (adapter) → `penpotter-core`. The adapter
-never opens a socket itself: the HTTP client sits behind the `PenpotHttp` port.
-This build wires `UnavailableTransport`, which reports
-`upstream.transport_unavailable` — a TLS-capable client is a follow-up.
+never opens a socket in its mapping code: the HTTP client sits behind the
+`PenpotHttp` port. `ReqwestTransport` (blocking reqwest, rustls, 30 s timeout)
+is the wired implementation; the composition root falls back to
+`UnavailableTransport` (which reports `upstream.transport_unavailable`) when the
+client cannot be constructed.
 
 ## Tools
 
@@ -35,9 +37,9 @@ Each Penpot tool posts to `<base>/api/main/<rpc>` with a kebab-case JSON body
 `Authorization: Token <token>` header. Unknown arguments are rejected with
 `contract.invalid_arguments`; a successful answer is returned verbatim as JSON
 text. Errors map onto contract codes: `upstream.unauthorized` (401/403),
-`upstream.error` (other non-2xx; 5xx and 429 are retryable),
-`upstream.transport_unavailable` (no client wired), `contract.configuration_missing`
-(no token).
+`upstream.error` (other non-2xx; 5xx, 429 and transport timeouts are
+retryable), `upstream.transport_unavailable` (host unreachable or no client),
+`contract.configuration_missing` (no token).
 
 The frozen catalog lives in `test-fixtures/tool-catalog.json` and is embedded at
 compile time (`registration::CATALOG_JSON`); a drift test asserts both copies
