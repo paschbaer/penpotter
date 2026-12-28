@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Final-review evidence (.guidance/state/final-review.json)",
+  "description": "Strict schema of the final-review evidence gate (spec 002, amendment 003 - FR-120/FR-121; spec 003-node-free-gates decision D3 / Contract 4). Materialized losslessly from the retired node-based final-review validator (N2): field names, required fields, enums, patterns and additionalProperties:false mirror it exactly. The cross-field rules that plain JSON Schema cannot express ARE enforced by the engine-native evidence_check gate, as built-in checks that run for every evidence document carrying a headCommit: commits must include both headCommit and baseCommit; openHighCritical must equal the computed number of findings with severity high|critical and status != \"fixed\"; reviewedAt must parse as an ISO-8601 date-time with an explicit UTC offset; sessionId must equal the ACTIVE session; and headCommit must equal the current git HEAD (FR-122 freshness). The evidence_check gate is the fail-closed authority - this schema is its declarative companion.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "formatVersion",
+    "sessionId",
+    "reviewerRef",
+    "reviewScope",
+    "baseCommit",
+    "headCommit",
+    "commits",
+    "reviewedAt",
+    "openHighCritical",
+    "findings"
+  ],
+  "properties": {
+    "formatVersion": {
+      "const": 1,
+      "description": "Evidence format version; only 1 is supported."
+    },
+    "sessionId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reviewerRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "reviewScope": {
+      "type": "string",
+      "minLength": 1
+    },
+    "baseCommit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "Full 40-hex (lowercase) commit hash of the review base."
+    },
+    "headCommit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "Full 40-hex (lowercase) commit hash the review covers; must equal the git HEAD at gate time (FR-122)."
+    },
+
+    "reviewScopePaths": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "ADR-0129 option A: the workspace-relative path prefixes the review covered. Only a NON-EMPTY, normalised list enables descendant tolerance: a moved head is tolerated when it is a descendant of headCommit and its range touches none of these paths; a changed reviewed path or a non-descendant is head_mismatch, an unanswerable question is head_unresolved. Absent or empty keeps the exact-head rule (FR-122)."
+    },
+    "commits": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{40}$"
+      },
+      "description": "Commits of the reviewed range; must include both headCommit and baseCommit (enforced by the evidence_check gate's built-in cross-field check)."
+    },
+    "reviewedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 date-time with an explicit UTC offset; parsed by the evidence_check gate, because the JSON-Schema `format` keyword is annotation-only through the schema seam."
+    },
+    "openHighCritical": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Computed count of findings with severity high|critical and status != \"fixed\"; must equal the evidence_check gate's recomputation of that count (FR-121.4) - completing requires 0."
+    },
+    "findings": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Non-empty; at least the review outcome summary row.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "severity",
+          "status",
+          "evidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["high", "critical", "medium", "low", "info"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["fixed", "tracked", "accepted"]
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

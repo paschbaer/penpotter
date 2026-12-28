@@ -1,0 +1,14 @@
+# Build output
+/target/
+**/*.rs.bk
+
+# Local agent runtime state (never committed)
+/.forge/
+
+# Guidance session state
+/.guidance/state/
+/.guidance/tmp/
+
+# Python bytecode
+__pycache__/
+*.pyc

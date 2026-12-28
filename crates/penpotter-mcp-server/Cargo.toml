@@ -1,0 +1,17 @@
+[package]
+name = "penpotter-mcp-server"
+description = "penpotter MCP server: MCP protocol layer and transports over the Penpot REST API"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "penpotter-mcp-server"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

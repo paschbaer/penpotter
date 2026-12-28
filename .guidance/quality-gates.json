@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "exclude": [
+    "Cargo.lock",
+    "target/**",
+    "memory-bank/**",
+    "specs/**",
+    "docs/**"
+  ],
+  "maxFixAttempts": 3,
+  "expectations": [
+    {
+      "metric": "loc",
+      "aggregation": "perFileMax",
+      "operator": "<",
+      "value": 2000
+    },
+    {
+      "metric": "duplication_ratio",
+      "aggregation": "perFileMax",
+      "operator": "<",
+      "value": 0.05
+    },
+    {
+      "metric": "secrets",
+      "aggregation": "workspaceSum",
+      "operator": "==",
+      "value": 0
+    },
+    {
+      "metric": "import_cycles",
+      "aggregation": "workspaceDelta",
+      "operator": "==",
+      "value": 0
+    }
+  ]
+}

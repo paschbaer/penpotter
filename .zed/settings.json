@@ -1,0 +1,11 @@
+{
+  "terminal": {
+    "working_directory": "current_project_directory",
+    "shell": {
+      "with_arguments": {
+        "program": "C:\\Program Files\\nu\\bin\\nu.exe",
+        "args": [""]
+      }
+    }
+  }
+}

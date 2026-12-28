@@ -1,0 +1,289 @@
+{
+  "version": 2,
+  "operations": {
+    "build": {
+      "description": "Build the Rust workspace via cargo (debug profile). The profile carries NO debug info (CARGO_PROFILE_DEV_DEBUG=0): the artifacts are an order of magnitude smaller, which is what keeps parallel worktrees from filling the disk.",
+      "type": "process",
+      "executable": "cargo",
+      "args": [
+        "build"
+      ],
+      "env": {
+        "CARGO_PROFILE_DEV_DEBUG": "0"
+      },
+      "required": true,
+      "timeoutSeconds": 1200,
+      "riskClass": "workspace_write",
+      "validation": {
+        "protocolRequestMustSucceed": true,
+        "exitCodeMustBeZero": true
+      },
+      "output": {
+        "returnToAgent": "summary_and_errors",
+        "retainRawResult": true
+      }
+    },
+    "lint": {
+      "description": "Lint the Rust workspace via clippy (deny warnings). Runs with CARGO_PROFILE_DEV_DEBUG=0 so the lint artifacts stay small.",
+      "type": "process",
+      "executable": "cargo",
+      "args": [
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "env": {
+        "CARGO_PROFILE_DEV_DEBUG": "0"
+      },
+      "required": true,
+      "timeoutSeconds": 1200,
+      "riskClass": "workspace_write",
+      "validation": {
+        "protocolRequestMustSucceed": true,
+        "exitCodeMustBeZero": true
+      },
+      "output": {
+        "returnToAgent": "summary_and_errors",
+        "retainRawResult": true
+      }
+    },
+    "test-core": {
+      "description": "Split test gate (test-core): cargo test over 5 crate(s) with a 15 min budget — the single 11-crate run needed longer than 20 min.",
+      "type": "process",
+      "executable": "cargo",
+      "args": [
+        "test",
+        "--quiet",
+        "--no-fail-fast",
+        "-p",
+        "forge-agent",
+        "-p",
+        "forge-api",
+        "-p",
+        "forge-gateway-core",
+        "-p",
+        "forge-runtime-gateway",
+        "-p",
+        "forge-repository-gateway"
+      ],
+      "env": {
+        "CARGO_PROFILE_DEV_DEBUG": "0"
+      },
+      "required": true,
+      "timeoutSeconds": 1200,
+      "riskClass": "workspace_write",
+      "validation": {
+        "protocolRequestMustSucceed": true,
+        "exitCodeMustBeZero": true
+      },
+      "output": {
+        "returnToAgent": "summary_and_errors",
+        "retainRawResult": true
+      }
+    },
+    "test-cli": {
+      "description": "Split test gate (test-cli): cargo test over 3 crate(s) with a 15 min budget — the single 11-crate run needed longer than 20 min.",
+      "type": "process",
+      "executable": "cargo",
+      "args": [
+        "test",
+        "--quiet",
+        "--no-fail-fast",
+        "-p",
+        "forge-acp",
+        "-p",
+        "forge-cli",
+        "-p",
+        "forge-run"
+      ],
+      "env": {
+        "CARGO_PROFILE_DEV_DEBUG": "0"
+      },
+      "required": true,
+      "timeoutSeconds": 1200,
+      "riskClass": "workspace_write",
+      "validation": {
+        "protocolRequestMustSucceed": true,
+        "exitCodeMustBeZero": true
+      },
+      "output": {
+        "returnToAgent": "summary_and_errors",
+        "retainRawResult": true
+      }
+    },
+    "test-guided": {
+      "description": "Split test gate (test-guided): cargo test over 3 crate(s) with a 15 min budget — the single 11-crate run needed longer than 20 min.",
+      "type": "process",
+      "executable": "cargo",
+      "args": [
+        "test",
+        "--quiet",
+        "--no-fail-fast",
+        "-p",
+        "forge-workflow",
+        "-p",
+        "forge-guided",
+        "-p",
+        "g-forge"
+      ],
+      "env": {
+        "CARGO_PROFILE_DEV_DEBUG": "0"
+      },
+      "required": true,
+      "timeoutSeconds": 1200,
+      "riskClass": "workspace_write",
+      "validation": {
+        "protocolRequestMustSucceed": true,
+        "exitCodeMustBeZero": true
+      },
+      "output": {
+        "returnToAgent": "summary_and_errors",
+        "retainRawResult": true
+      }
+    },
+    "deps-install": {
+      "description": "Fetch the Rust crate dependencies into the local cargo cache (offline-capable afterwards). Runs in the workspace root. riskClass workspace_write (subject to policies.approvals — default: allowed for unattended operation), exposure-filtered output (specs/015 FR-1211).",
+      "type": "process",
+      "executable": "cargo",
+      "args": [
+        "fetch"
+      ],
+      "required": false,
+      "invocableByAgent": true,
+      "timeoutSeconds": 600,
+      "riskClass": "workspace_write",
+      "validation": {
+        "protocolRequestMustSucceed": true,
+        "exitCodeMustBeZero": true
+      },
+      "output": {
+        "returnToAgent": "summary_and_errors",
+        "retainRawResult": true
+      }
+    },
+    "deps-reinstall": {
+      "description": "Reset the Rust build state: cargo clean removes target/ (the next build re-fetches and recompiles from scratch — use for corrupted incremental state or toolchain/ABI mismatches). Platform note: spawns cargo directly (no shell). riskClass workspace_write (subject to policies.approvals — default: allowed for unattended operation), exposure-filtered output (specs/015 FR-1212).",
+      "type": "process",
+      "executable": "cargo",
+      "args": [
+        "clean"
+      ],
+      "required": false,
+      "invocableByAgent": true,
+      "timeoutSeconds": 300,
+      "riskClass": "workspace_write",
+      "validation": {
+        "protocolRequestMustSucceed": true,
+        "exitCodeMustBeZero": true
+      },
+      "output": {
+        "returnToAgent": "summary_and_errors",
+        "retainRawResult": true
+      }
+    },
+    "quality-gate": {
+      "description": "Quality Gate (specs/005-verify-quality-gates): engine-native static_analysis of the changed files with the builtin analyzers loc, duplication and secrets — parse-free and runtime-less. Thresholds and exclusions live solely in .guidance/quality-gates.json (validation.expectationsRef, resolved relative to the workspace root like final-review-gate's schemaRef) — FR-019 single threshold source. Each expectation violation fails this required gate and routes verification through the existing verification_failed edge; riskClass read_only per contract (no external process, approval-free).",
+      "type": "static_analysis",
+      "provider": "builtin",
+      "analyzers": [
+        "loc",
+        "duplication",
+        "secrets"
+      ],
+      "required": true,
+      "scope": "changedFiles",
+      "validation": {
+        "reportPath": ".guidance/state/quality-report.json",
+        "expectationsRef": ".guidance/quality-gates.json"
+      },
+      "riskClass": "read_only"
+    },
+    "arch-gate": {
+      "description": "Arch Gate (specs/005-verify-quality-gates): index-based static_analysis via the GitNexus provider over the changed files — forbidCycles detects circular imports (import_cycles, delta semantics: a violation only blocks when a changed file participates). Layer path forbids are workspace-specific and belong in the workspace copy of this operation. Thresholds live solely in .guidance/quality-gates.json (validation.expectationsRef, shared with quality-gate per SDD §7.2). A missing/stale/unreadable index fails closed; riskClass read_only per contract.",
+      "type": "static_analysis",
+      "provider": "gitnexus",
+      "layerRules": [
+        {
+          "forbidCycles": true
+        }
+      ],
+      "required": true,
+      "scope": "changedFiles",
+      "validation": {
+        "reportPath": ".guidance/state/quality-report.json",
+        "expectationsRef": ".guidance/quality-gates.json"
+      },
+      "riskClass": "read_only"
+    },
+    "final-review-gate": {
+      "description": "Final-Review Evidence Gate (specs/003-node-free-gates FR-012, Contract 1.1): engine-native evidence_check of .guidance/state/final-review/{{sessionId}}.json against the shipped schema — headCommit must equal the live HEAD as a full 40-hex hash (any commit after the review invalidates the gate) and no open (severity high|critical, status != fixed) finding may remain. Node-free: this rule list replaces the retired final-review script invocation, and required:true makes the completion transition fail closed on invalid evidence. The path is SESSION-SCOPED: the engine expands {{sessionId}} from the active session, so parallel sessions never share one evidence file; a token-free (legacy) path keeps working and is bound to its owning session by the built-in sessionId cross-field check.",
+      "type": "evidence_check",
+      "evidencePath": ".guidance/state/final-review/{{sessionId}}.json",
+      "schemaRef": ".guidance/schemas/final-review.schema.json",
+      "rules": [
+        {
+          "check": "eq_field",
+          "field": "headCommit",
+          "valueFrom": "git_head"
+        },
+        {
+          "check": "regex",
+          "field": "headCommit",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        {
+          "check": "count_zero",
+          "where": {
+            "path": "findings[*]",
+            "severity": [
+              "high",
+              "critical"
+            ],
+            "status": "open"
+          }
+        }
+      ],
+      "required": true,
+      "timeoutSeconds": 60,
+      "riskClass": "read_only"
+    },
+    "gitnexus-reindex": {
+      "description": "Refresh this repository's GitNexus index engine-side (specs/003-node-free-gates FR-012, Contract 1.4, ADR 0032): the engine spawns the GitNexus CLI synchronously (analyze --no-stats --index-only, workspace runner .gitnexus/run.cjs first, gitnexus from PATH second) — no authored shell command. The legacy mode \"api\" (MCP submit+poll) is kept for deployments whose GitNexus build exposes those tools; the current server does not. Declared but not required, because the repository's GitNexus capability is optional and completion must not depend on a live index server; the responses.json complete instruction points the agent at this native operation instead of ad-hoc MCP calls.",
+      "type": "gitnexus_reindex",
+      "mode": "cli",
+      "timeoutSeconds": 900,
+      "maxRunSeconds": 3600,
+      "required": false,
+      "riskClass": "external_write"
+    },
+    "capture-session-lessons": {
+      "description": "Seed validated session lessons into the Insight downstream server (engine-native, node-free: specs/003-node-free-gates FR-009/FR-012). The agent writes .guidance/state/session-lessons.json BEFORE calling complete_workflow ([{slug, observation, cause, fix}]; empty array = explicit no-op success; a MISSING file FAILS the gate — the lessons review step must not be skipped; redact secrets — downstream arguments bypass Guidance pattern redaction). Idempotent per slug (tool-side). The fixed arguments experience_seed_lessons requires live in staticArgs (scope_id + client_context, taken from EMMS_LESSON_SCOPE before the migration): they are merged BENEATH the lessons payload, so per-entry values win. The call runs exclusively through the GatedInvoker (server/tool allowlist, egress policy, capability pins): an unregistered/disabled server, a non-allowlisted tool, a blocked egress target or a downstream error makes the operation failed with its cause. Deployment values live in the `insight` server registration (downstream-servers.json) — containerized EMMS deployments use a 127.0.0.1 URL there.",
+      "type": "downstream_mcp",
+      "serverId": "insight",
+      "tool": "experience_seed_lessons",
+      "inputFromFile": ".guidance/state/session-lessons.json",
+      "toolInputField": "lessons",
+      "staticArgs": {
+        "scope_id": "forge-lessons",
+        "client_context": {
+          "scope_id": "forge-lessons",
+          "agent_id": "guidance-engine"
+        }
+      },
+      "required": false,
+      "timeoutSeconds": 120,
+      "riskClass": "external_write"
+    },
+    "git-commit": {
+      "description": "Commit this session's changes engine-side (ADR 0035). Call it through run_operation with { paths: [...], message }: every path must be explicit - absolute paths, dot/dot-dot, empty components, globs, option-shaped entries, duplicates, .git/**, directories, paths resolving outside the workspace and .gitignore'd paths are rejected, so unrelated working-tree changes never enter the commit. Fail-closed: detached HEAD, a repository without a commit yet, nothing to commit, a failing hook or signing step; every git step is bounded by timeoutSeconds.",
+      "type": "git_commit",
+      "required": false,
+      "invocableByAgent": true,
+      "timeoutSeconds": 120,
+      "riskClass": "workspace_write"
+    }
+  }
+}
