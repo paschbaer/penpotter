@@ -231,6 +231,45 @@ builds passed that validation on design.penpot.app (2026-12-28).
 scratch file only:** an accepted candidate bumps the file's revision (see the
 `add-obj` section below).
 
+## File history (saved versions)
+
+Penpot keeps *snapshots* of a file (the History tab). `penpotter-spike
+probe-history` sends empty bodies to candidate history RPC names; on
+design.penpot.app these exist:
+
+| RPC | keys (from Penpot's own validation) |
+|---|---|
+| `get-file-snapshots` | `file-id` (read-only list) |
+| `get-file-snapshot` | `file-id`, `id` (read-only preview of one version) |
+| `update-file-snapshot` | `file-id`, … |
+| `create-file-snapshot` | `file-id`, … |
+| `delete-file-snapshot` | `file-id`, … |
+| `lock-file-snapshot` | `file-id`, … |
+| `unlock-file-snapshot` | `file-id`, … |
+| `restore-file-snapshot` | `file-id`, `id` |
+
+`restore-file-version`, `restore-file` and `get-file-versions` do not exist.
+A snapshot list answer carries `id`, `revn`, `label` (`internal/snapshot/<revn>`
+for the automatic versions), `createdAt`, `createdBy` and `deletedAt`.
+`restore-file-snapshot` answers HTTP 204 without a body, starts a new revision
+and sets a fresh `vern`, so the restored content is read back with `get-file`.
+
+```bash
+# which file-history RPC names exist (empty bodies, validation only)
+./target/debug/penpotter-spike probe-history
+# the saved versions of a file (read-only)
+./target/debug/penpotter-spike snapshots <file-id>
+# one saved version, summarized like the file read (read-only)
+./target/debug/penpotter-spike snapshot <file-id> <snapshot-id>
+# what restore-file-snapshot needs besides the file id (validation only)
+./target/debug/penpotter-spike snapshot-params <file-id>
+# restore a saved version and read the file back
+./target/debug/penpotter-spike restore-snapshot <file-id> <snapshot-id>
+```
+
+Restoring is a write: it adds a revision to the file's history, so point it at
+a file whose history you really want to change.
+
 A `get-file` answer carries the pages either as `data.pages-index` (object keyed
 by page id) or as `data.pages` (array of page objects); `objects` may be a map
 or an array. Both shapes are parsed; an unexpected answer prints a typed key

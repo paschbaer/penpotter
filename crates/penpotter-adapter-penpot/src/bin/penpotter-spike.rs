@@ -13,6 +13,7 @@
 use std::process::ExitCode;
 
 use penpotter_adapter_penpot::config::PenpotConfig;
+use penpotter_adapter_penpot::history;
 use penpotter_adapter_penpot::shapes;
 use penpotter_adapter_penpot::spike;
 use penpotter_adapter_penpot::timeout_from_env;
@@ -22,6 +23,11 @@ use serde_json::json;
 const USAGE: &str = "usage: penpotter-spike <command> [args]\n  \
      probe                     which RPC path prefix answers\n  \
      probe-rpcs                empty bodies: which parameters Penpot names as missing\n  \
+     probe-history             empty bodies: which file-history RPC names exist\n  \
+     snapshots <file-id>       list the saved versions of a file (read-only)\n  \
+     snapshot-params <file-id> restore-file-snapshot with only the file id (validation)\n  \
+     snapshot <file-id> <snapshot-id>      summarize one saved version (read-only)\n  \
+     restore-snapshot <file-id> <snapshot-id>  restore a version and read the file back\n  \
      probe-shapes [file-id]    candidate RPC bodies with random UUIDs (validation only);
                                with a file id also candidate add-obj changes\n  \
      inspect <file-id>         structure inventory of a get-file answer\n  \
@@ -37,6 +43,17 @@ const USAGE: &str = "usage: penpotter-spike <command> [args]\n  \
 enum Command {
     Probe,
     ProbeRpcs,
+    ProbeHistory,
+    Snapshots(String),
+    SnapshotParams(String),
+    Snapshot {
+        file_id: String,
+        snapshot_id: String,
+    },
+    RestoreSnapshot {
+        file_id: String,
+        snapshot_id: String,
+    },
     ProbeShapes(Option<String>),
     Inspect(String),
     Shapes(String),
@@ -53,6 +70,22 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
     match command.as_str() {
         "probe" => Ok(Command::Probe),
         "probe-rpcs" => Ok(Command::ProbeRpcs),
+        "probe-history" => Ok(Command::ProbeHistory),
+        "snapshots" => Ok(Command::Snapshots(need(&mut rest, "snapshots <file-id>")?)),
+        "snapshot-params" => Ok(Command::SnapshotParams(need(
+            &mut rest,
+            "snapshot-params <file-id>",
+        )?)),
+        "snapshot" => {
+            let file_id = need(&mut rest, "snapshot <file-id> <snapshot-id>")?;
+            let snapshot_id = need(&mut rest, "snapshot <file-id> <snapshot-id>")?;
+            Ok(Command::Snapshot { file_id, snapshot_id })
+        }
+        "restore-snapshot" => {
+            let file_id = need(&mut rest, "restore-snapshot <file-id> <snapshot-id>")?;
+            let snapshot_id = need(&mut rest, "restore-snapshot <file-id> <snapshot-id>")?;
+            Ok(Command::RestoreSnapshot { file_id, snapshot_id })
+        }
         "probe-shapes" => Ok(Command::ProbeShapes(rest.next())),
         "inspect" => Ok(Command::Inspect(need(&mut rest, "inspect <file-id>")?)),
         "shapes" => Ok(Command::Shapes(need(&mut rest, "shapes <file-id>")?)),
@@ -105,6 +138,17 @@ fn main() -> ExitCode {
     let report = match &command {
         Command::Probe => Ok(spike::probe(&transport, &config)),
         Command::ProbeRpcs => Ok(spike::probe_rpcs(&transport, &config)),
+        Command::ProbeHistory => Ok(history::probe_history_rpcs(&transport, &config)),
+        Command::Snapshots(file_id) => history::list_snapshots(&transport, &config, file_id),
+        Command::SnapshotParams(file_id) => {
+            history::restore_snapshot_params(&transport, &config, file_id)
+        }
+        Command::Snapshot { file_id, snapshot_id } => {
+            history::inspect_snapshot(&transport, &config, file_id, snapshot_id)
+        }
+        Command::RestoreSnapshot { file_id, snapshot_id } => {
+            history::restore_snapshot(&transport, &config, file_id, snapshot_id)
+        }
         Command::ProbeShapes(file_id) => match file_id.as_deref() {
             Some(file_id) => spike::probe_add_obj(&transport, &config, file_id),
             None => Ok(spike::probe_shapes(&transport, &config)),
@@ -161,6 +205,25 @@ mod tests {
     fn each_subcommand_maps_onto_its_command() {
         assert!(matches!(parse(&["probe"]), Ok(Command::Probe)));
         assert!(matches!(parse(&["probe-rpcs"]), Ok(Command::ProbeRpcs)));
+        assert!(matches!(parse(&["probe-history"]), Ok(Command::ProbeHistory)));
+        assert!(matches!(
+            parse(&["snapshots", "f-1"]),
+            Ok(Command::Snapshots(id)) if id == "f-1"
+        ));
+        assert!(matches!(
+            parse(&["snapshot-params", "f-1"]),
+            Ok(Command::SnapshotParams(id)) if id == "f-1"
+        ));
+        assert!(matches!(
+            parse(&["snapshot", "f-1", "s-1"]),
+            Ok(Command::Snapshot { file_id, snapshot_id })
+                if file_id == "f-1" && snapshot_id == "s-1"
+        ));
+        assert!(matches!(
+            parse(&["restore-snapshot", "f-1", "s-1"]),
+            Ok(Command::RestoreSnapshot { file_id, snapshot_id })
+                if file_id == "f-1" && snapshot_id == "s-1"
+        ));
         assert!(matches!(parse(&["probe-shapes"]), Ok(Command::ProbeShapes(None))));
         assert!(matches!(
             parse(&["probe-shapes", "f-1"]),
