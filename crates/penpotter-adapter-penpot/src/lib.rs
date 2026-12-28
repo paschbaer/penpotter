@@ -24,6 +24,7 @@ pub mod change;
 pub mod config;
 pub mod dispatcher;
 pub mod files;
+pub mod geometry;
 pub mod history;
 pub mod reqwest_transport;
 pub mod response;

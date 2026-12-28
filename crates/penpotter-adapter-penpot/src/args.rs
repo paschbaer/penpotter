@@ -108,6 +108,19 @@ impl Args {
         }
     }
 
+    /// An optional finite number argument.
+    pub fn optional_number(&self, key: &str) -> Result<Option<f64>, PenpotterError> {
+        match self.map.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Number(number)) => number
+                .as_f64()
+                .filter(|value| value.is_finite())
+                .map(Some)
+                .ok_or_else(|| self.invalid(&format!("argument {key} must be a finite number"))),
+            Some(_) => Err(self.invalid(&format!("argument {key} must be a number"))),
+        }
+    }
+
     /// An optional non-negative integer argument.
     pub fn optional_u64(&self, key: &str) -> Result<Option<u64>, PenpotterError> {
         match self.map.get(key) {

@@ -66,6 +66,13 @@ the given page and frame (default: the first page and its root frame, the nil
 UUID) and answers `{…, shapeId, pageId, frameId, verified, revnBefore,
 revnAfter}`.
 
+Geometry (`x`/`y`/`width`/`height` of an existing shape) has no tool yet: a
+JSON `mod-obj` `set` of `selrect` or `points` is rejected by `update-file`
+(HTTP 500, `assertion`, "invalid shape found") because Penpot types the stored
+geometry as `Rect`/`Point` records (`rect?` is `(instance? Rect o)`), while
+the scalars `x`/`y`/`width`/`height` are accepted and leave `selrect` and
+`points` stale. See F-P6-1 in `memory-bank/remaining-work-plan.md`.
+
 Errors map onto contract codes: `upstream.unauthorized` (401/403),
 `upstream.error` (other non-2xx, non-JSON success bodies, oversized or
 redirected answers; 5xx, 429 and transport timeouts are retryable — such
@@ -269,6 +276,25 @@ and sets a fresh `vern`, so the restored content is read back with `get-file`.
 
 Restoring is a write: it adds a revision to the file's history, so point it at
 a file whose history you really want to change.
+
+The semantic shape tools run through the same entry point:
+
+```bash
+# read-only: the penpot_list_shapes / penpot_get_shape projections
+./target/debug/penpotter-spike list-shapes <file-id>
+./target/debug/penpotter-spike get-shape <file-id> <shape-id>
+# writes (scratch file only): create a rect, rename a shape, read back
+./target/debug/penpotter-spike add-rect <file-id> <name> <x> <y> <width> <height>
+./target/debug/penpotter-spike rename-shape <file-id> <shape-id> <name>
+# diagnostics: the stored object of one shape; one mod-obj with one set per argument
+./target/debug/penpotter-spike raw-shape <file-id> <shape-id>
+./target/debug/penpotter-spike set-attr <file-id> <shape-id> x=60 "selrect={\"x\":60}"
+```
+
+`set-attr` is how the geometry blocker (F-P6-1) was bisected: `x=60` alone
+answers HTTP 200 and leaves the stored `selrect`/`points` at the old values,
+while any `selrect` or `points` value is rejected. It is a diagnostic, not a
+tool — it sends whatever it is given.
 
 A `get-file` answer carries the pages either as `data.pages-index` (object keyed
 by page id) or as `data.pages` (array of page objects); `objects` may be a map

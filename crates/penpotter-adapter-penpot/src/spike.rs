@@ -17,6 +17,7 @@ use crate::body;
 use crate::change::{get_file, send_raw, update_file};
 use crate::config::PenpotConfig;
 use crate::files::{self, FileRevision, ShapeRef};
+use crate::geometry;
 use crate::rpc::PenpotCommand;
 use crate::transport::{PenpotHttp, PenpotRequest};
 
@@ -157,6 +158,54 @@ fn judge(
             before.id, before_rev.revn, after_rev.revn
         ),
     }
+}
+
+/// Diagnostic: one `mod-obj` change with a `set` per attribute, then the file
+/// read back with the stored shape verbatim — lets a rejected change be
+/// bisected attribute by attribute.
+pub fn set_attr(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    file_id: &str,
+    shape_id: &str,
+    pairs: &[(String, Value)],
+) -> Result<String, PenpotterError> {
+    let mut lines = Vec::new();
+    let before = get_file(http, config, file_id)?;
+    let revision = files::parse_revision(&before)?;
+    let shape = files::find_shape(&before, shape_id).ok_or_else(|| {
+        PenpotterError::new(
+            penpotter_core::ErrorCode::InvalidArguments,
+            format!("shape {shape_id} is not in file {file_id}"),
+            false,
+        )
+    })?;
+    let operations: Vec<Value> = pairs
+        .iter()
+        .map(|(attr, val)| json!({ "type": "set", "attr": attr, "val": val }))
+        .collect();
+    let change = geometry::mod_obj_set_many(&shape.page_id, shape_id, operations);
+    let session_id = files::new_session_id()?;
+    let body = files::update_file_body(
+        file_id,
+        &session_id,
+        revision.revn,
+        revision.vern,
+        &[change],
+    );
+    let (status, answer) = send_raw(http, config, "update-file", body)?;
+    let text: String = answer.to_string().chars().take(1500).collect();
+    lines.push(format!("update-file -> HTTP {status} {text}"));
+    let after = get_file(http, config, file_id)?;
+    let after_revision = files::parse_revision(&after)?;
+    lines.push(format!(
+        "file after: revn={} vern={}",
+        after_revision.revn, after_revision.vern
+    ));
+    if let Some(stored) = files::find_shape_object(&after, shape_id) {
+        lines.push(format!("shape: {stored}"));
+    }
+    Ok(lines.join("\n"))
 }
 
 /// Probes both RPC path prefixes with a harmless read command and reports the

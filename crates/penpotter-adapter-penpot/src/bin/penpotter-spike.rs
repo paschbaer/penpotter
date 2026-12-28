@@ -36,7 +36,11 @@ const USAGE: &str = "usage: penpotter-spike <command> [args]\n  \
      rename <file-id> <name>   one mod-obj set(name) change plus read-back verification\n  \
      create-rect <file-id>     one add-obj rectangle: create, read back, remove (scratch file)\n  \
      list-shapes <file-id>     the penpot_list_shapes projection of a file (read-only)\n  \
-     get-shape <file-id> <shape-id>  the penpot_get_shape projection of one shape";
+     get-shape <file-id> <shape-id>  the penpot_get_shape projection of one shape\n  \
+     raw-shape <file-id> <shape-id>  the stored object of one shape (geometry diagnostics)\n  \
+     rename-shape <file-id> <shape-id> <name>  penpot_rename_shape through the tool layer\n  \
+     add-rect <file-id> <name> <x> <y> <width> <height>  penpot_create_rect through the tool layer\n  \
+     set-attr <file-id> <shape-id> <attr>=<json> ...  one mod-obj with one set per argument";
 
 /// What the caller asked for.
 #[derive(Debug)]
@@ -61,6 +65,25 @@ enum Command {
     CreateRect(String),
     ListShapes(String),
     GetShape { file_id: String, shape_id: String },
+    RawShape { file_id: String, shape_id: String },
+    RenameShape {
+        file_id: String,
+        shape_id: String,
+        name: String,
+    },
+    AddRect {
+        file_id: String,
+        name: String,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    },
+    SetAttr {
+        file_id: String,
+        shape_id: String,
+        pairs: Vec<(String, serde_json::Value)>,
+    },
     Rename { file_id: String, name: String },
 }
 
@@ -97,6 +120,46 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
             let shape_id = need(&mut rest, "get-shape <file-id> <shape-id>")?;
             Ok(Command::GetShape { file_id, shape_id })
         }
+        "raw-shape" => {
+            let file_id = need(&mut rest, "raw-shape <file-id> <shape-id>")?;
+            let shape_id = need(&mut rest, "raw-shape <file-id> <shape-id>")?;
+            Ok(Command::RawShape { file_id, shape_id })
+        }
+        "rename-shape" => {
+            let shape_usage = "rename-shape <file-id> <shape-id> <name>";
+            let file_id = need(&mut rest, shape_usage)?;
+            let shape_id = need(&mut rest, shape_usage)?;
+            let name = need(&mut rest, shape_usage)?;
+            Ok(Command::RenameShape { file_id, shape_id, name })
+        }
+        "add-rect" => {
+            let rect_usage = "add-rect <file-id> <name> <x> <y> <width> <height>";
+            let file_id = need(&mut rest, rect_usage)?;
+            let name = need(&mut rest, rect_usage)?;
+            let x = need_number(&mut rest, rect_usage, "x")?;
+            let y = need_number(&mut rest, rect_usage, "y")?;
+            let width = need_number(&mut rest, rect_usage, "width")?;
+            let height = need_number(&mut rest, rect_usage, "height")?;
+            Ok(Command::AddRect { file_id, name, x, y, width, height })
+        }
+        "set-attr" => {
+            let usage = "set-attr <file-id> <shape-id> <attr>=<json> ...";
+            let file_id = need(&mut rest, usage)?;
+            let shape_id = need(&mut rest, usage)?;
+            let mut pairs = Vec::new();
+            for raw in rest {
+                let (attr, value) = raw
+                    .split_once('=')
+                    .ok_or_else(|| format!("argument {raw} of `{usage}` is not attr=json"))?;
+                let parsed: serde_json::Value = serde_json::from_str(value)
+                    .map_err(|error| format!("value of {attr} must be JSON: {error}"))?;
+                pairs.push((attr.to_string(), parsed));
+            }
+            if pairs.is_empty() {
+                return Err(format!("missing argument for `{usage}`\n{USAGE}"));
+            }
+            Ok(Command::SetAttr { file_id, shape_id, pairs })
+        }
         "rename" => {
             let file_id = need(&mut rest, "rename <file-id> <name>")?;
             let name = need(&mut rest, "rename <file-id> <name>")?;
@@ -110,6 +173,19 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
 fn need(args: &mut impl Iterator<Item = String>, shape: &str) -> Result<String, String> {
     args.next()
         .ok_or_else(|| format!("missing argument for `{shape}`\n{USAGE}"))
+}
+
+/// The next argument as a finite number.
+fn need_number(
+    args: &mut impl Iterator<Item = String>,
+    shape: &str,
+    key: &str,
+) -> Result<f64, String> {
+    let raw = need(args, shape)?;
+    raw.parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite())
+        .ok_or_else(|| format!("argument {key} of `{shape}` must be a number, got {raw}\n{USAGE}"))
 }
 
 fn main() -> ExitCode {
@@ -166,6 +242,27 @@ fn main() -> ExitCode {
             "penpot_get_shape",
             json!({ "fileId": file_id, "shapeId": shape_id }),
         ),
+        Command::RawShape { file_id, shape_id } => {
+            raw_shape(&transport, &config, file_id, shape_id)
+        }
+        Command::RenameShape { file_id, shape_id, name } => shapes_call(
+            &transport,
+            &config,
+            "penpot_rename_shape",
+            json!({ "fileId": file_id, "shapeId": shape_id, "name": name }),
+        ),
+        Command::AddRect { file_id, name, x, y, width, height } => shapes_call(
+            &transport,
+            &config,
+            "penpot_create_rect",
+            json!({
+                "fileId": file_id, "name": name,
+                "x": x, "y": y, "width": width, "height": height
+            }),
+        ),
+        Command::SetAttr { file_id, shape_id, pairs } => {
+            spike::set_attr(&transport, &config, file_id, shape_id, pairs)
+        }
         Command::Rename { file_id, name } => {
             spike::run(&transport, &config, file_id, Some(name.as_str()))
         }
@@ -179,6 +276,25 @@ fn main() -> ExitCode {
             eprintln!("{}", error.text());
             ExitCode::from(1)
         }
+    }
+}
+
+/// Prints the stored object of one shape as JSON — a geometry diagnostic for
+/// the spike, far larger than the compact tool projections.
+fn raw_shape(
+    transport: &ReqwestTransport,
+    config: &PenpotConfig,
+    file_id: &str,
+    shape_id: &str,
+) -> Result<String, penpotter_core::PenpotterError> {
+    let file = penpotter_adapter_penpot::change::get_file(transport, config, file_id)?;
+    match penpotter_adapter_penpot::files::find_shape_object(&file, shape_id) {
+        Some(shape) => Ok(shape.to_string()),
+        None => Err(penpotter_core::PenpotterError::new(
+            penpotter_core::ErrorCode::InvalidArguments,
+            format!("shape {shape_id} is not in file {file_id}"),
+            false,
+        )),
     }
 }
 
@@ -246,6 +362,26 @@ mod tests {
                 if file_id == "f-1" && shape_id == "s-1"
         ));
         assert!(matches!(
+            parse(&["raw-shape", "f-1", "s-1"]),
+            Ok(Command::RawShape { file_id, shape_id })
+                if file_id == "f-1" && shape_id == "s-1"
+        ));
+        assert!(matches!(
+            parse(&["rename-shape", "f-1", "s-1", "Renamed"]),
+            Ok(Command::RenameShape { file_id, shape_id, name })
+                if file_id == "f-1" && shape_id == "s-1" && name == "Renamed"
+        ));
+        assert!(matches!(
+            parse(&["add-rect", "f-1", "Box", "1", "2", "30", "40"]),
+            Ok(Command::AddRect { x, y, width, height, .. })
+                if x == 1.0 && y == 2.0 && width == 30.0 && height == 40.0
+        ));
+        assert!(matches!(
+            parse(&["set-attr", "f-1", "s-1", "x=60", "selrect={\"x\":1}"]),
+            Ok(Command::SetAttr { pairs, .. })
+                if pairs.len() == 2 && pairs[0].0 == "x" && pairs[1].1["x"] == json!(1)
+        ));
+        assert!(matches!(
             parse(&["rename", "f-1", "Spike Rectangle"]),
             Ok(Command::Rename { file_id, name }) if file_id == "f-1" && name == "Spike Rectangle"
         ));
@@ -257,6 +393,19 @@ mod tests {
         assert!(error.contains("rename <file-id> <name>"), "{error}");
         let error = parse(&["shapes"]).expect_err("file id is required");
         assert!(error.contains("shapes <file-id>"), "{error}");
+    }
+
+    #[test]
+    fn a_bad_set_attr_or_add_rect_argument_names_the_expected_shape() {
+        let error = parse(&["set-attr", "f-1", "s-1", "x"]).expect_err("no value");
+        assert!(error.contains("is not attr=json"), "{error}");
+        let error = parse(&["set-attr", "f-1", "s-1", "x=nope"]).expect_err("bad json");
+        assert!(error.contains("must be JSON"), "{error}");
+        let error = parse(&["set-attr", "f-1", "s-1"]).expect_err("no pair");
+        assert!(error.contains("set-attr <file-id> <shape-id>"), "{error}");
+        let error = parse(&["add-rect", "f-1", "Box", "1", "2", "wide", "4"])
+            .expect_err("not a number");
+        assert!(error.contains("must be a number"), "{error}");
     }
 
     #[test]
