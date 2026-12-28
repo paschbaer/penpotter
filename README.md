@@ -151,6 +151,51 @@ the deployment serves. `--file <id>` alone is read-only (revision, pages, first
 editable shape); `--rename` sends one `update-file` with a single `mod-obj`
 `set` operation and verifies the result by reading the file back.
 
+## RPC body keys (verified against a live instance)
+
+Penpot answers a `params-validation` error naming the parameters a body is
+missing, so the probe modes pin the key set without guessing:
+
+| RPC | keys (from Penpot's own validation) |
+|---|---|
+| `get-file` | `id` |
+| `get-project-files` | `project-id` |
+| `get-projects` | `team-id` |
+| `get-teams` | — (empty body) |
+| `search-files` | `team-id`, optional `search-term` |
+| `create-file` | `name`, `project-id`, optional `is-shared` |
+| `rename-file` | `name`, `id` |
+| `duplicate-file` | `file-id` |
+| `delete-file` | `id` |
+| `create-project` | `team-id`, `name` |
+| `rename-project` | `name`, `id` |
+| `delete-project` | `id` |
+| `update-file` | `id`, `session-id`, `revn`, `vern`, `changes` |
+
+The API answers **Transit** (`application/transit+json`) unless the client asks
+for `Accept: application/json`; the transport sends that header, so every body
+the adapter parses is plain JSON.
+
+Probe modes of `penpotter-spike`:
+
+```bash
+# which path prefix the deployment serves (read-only)
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --probe
+# empty bodies: Penpot names the required parameters of every RPC (read-only)
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --probe-rpcs
+# the adapter's candidate bodies with random UUIDs: is the key set accepted?
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --probe-shapes
+```
+
+`--probe-shapes` sends identifiers that do not exist, so no call can find or
+modify anything; a line marked `BODY-SHAPE MISMATCH` means the adapter's key set
+still differs from what the instance validates.
+
+A `get-file` answer carries the pages either as `data.pages-index` (object keyed
+by page id) or as `data.pages` (array of page objects); `objects` may be a map
+or an array. Both shapes are parsed; an unexpected answer prints a typed key
+inventory (`top-level:` / `data:` / `data.pages[0]:`) instead of failing blind.
+
 ## Change protocol (design edits without a browser)
 
 The REST API edits files through *changes* (event sourcing): `get-file` returns

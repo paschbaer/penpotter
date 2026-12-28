@@ -3,6 +3,11 @@
 //! Every builder validates its keys against the Penpot schema: unknown
 //! arguments are rejected instead of being forwarded, and a `name` is limited
 //! to 1..=250 characters (Penpot's own `:name` schema).
+//!
+//! The exact body keys are pinned by `penpotter-spike --probe-rpcs` /
+//! `--probe-shapes`: Penpot's `params-validation` answer names the required
+//! parameter of every RPC (`get-file (id)`, `delete-file (id)`,
+//! `delete-project (id)`, `duplicate-file (file-id)`, …).
 
 use penpotter_core::{ErrorCode, PenpotterError};
 use serde_json::{json, Map, Value};
@@ -48,9 +53,8 @@ pub fn build_body(command: PenpotCommand, args: &Value) -> Result<Value, Penpott
             Ok(body)
         }
         PenpotCommand::RenameFile => named_body(command, map, "fileId", "id"),
-        PenpotCommand::DuplicateFile | PenpotCommand::DeleteFile => {
-            id_body(command, map, "fileId", "file-id")
-        }
+        PenpotCommand::DuplicateFile => id_body(command, map, "fileId", "file-id"),
+        PenpotCommand::DeleteFile => id_body(command, map, "fileId", "id"),
         PenpotCommand::CreateProject => {
             check_keys(command, map, &["teamId", "name"])?;
             Ok(json!({
@@ -58,8 +62,8 @@ pub fn build_body(command: PenpotCommand, args: &Value) -> Result<Value, Penpott
                 "name": required_name(command, map)?,
             }))
         }
-        PenpotCommand::RenameProject => named_body(command, map, "projectId", "project-id"),
-        PenpotCommand::DeleteProject => id_body(command, map, "projectId", "project-id"),
+        PenpotCommand::RenameProject => named_body(command, map, "projectId", "id"),
+        PenpotCommand::DeleteProject => id_body(command, map, "projectId", "id"),
     }
 }
 

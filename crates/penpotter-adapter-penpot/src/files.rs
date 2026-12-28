@@ -6,13 +6,17 @@
 //! half: reading the revision envelope, selecting an editable shape and
 //! building the change bodies. No I/O happens here.
 //!
+//! A `get-file` answer carries the pages either as `data.pages-index` (object
+//! keyed by page id) or as `data.pages` (array of page objects); both shapes
+//! are accepted, and so are objects given as a map or as an array.
+//!
 //! Schema provenance (penpot/penpot): `backend/src/app/rpc/commands/files_update.clj`
 //! (`update-file` params), `common/src/app/common/files/changes.cljc`
 //! (`schema:change`, `mod-obj`), `docs/technical-guide/developer/abstraction-levels.md`
 //! (idempotence + minimal scope rules).
 
 use penpotter_core::{ErrorCode, PenpotterError};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 /// Revision envelope of a Penpot file (`get-file` answer).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,38 +68,66 @@ pub fn parse_revision(file: &Value) -> Result<FileRevision, PenpotterError> {
     })
 }
 
-/// The `data.pages-index` object of a `get-file` answer.
-pub fn pages_index(file: &Value) -> Result<&Map<String, Value>, PenpotterError> {
-    file.pointer("/data/pages-index")
-        .and_then(Value::as_object)
-        .ok_or_else(|| protocol("file answer has no `data.pages-index` object"))
+/// `(page-id, page)` pairs of a `get-file` answer, from `data.pages-index`
+/// (object keyed by page id) or `data.pages` (array of page objects).
+fn page_entries(file: &Value) -> Result<Vec<(String, &Value)>, PenpotterError> {
+    let data = file
+        .get("data")
+        .ok_or_else(|| protocol("file answer has no `data` object"))?;
+    if let Some(index) = data.get("pages-index").and_then(Value::as_object) {
+        return Ok(index.iter().map(|(id, page)| (id.clone(), page)).collect());
+    }
+    if let Some(list) = data.get("pages").and_then(Value::as_array) {
+        let mut out = Vec::with_capacity(list.len());
+        for page in list {
+            let id = page
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            out.push((id, page));
+        }
+        return Ok(out);
+    }
+    Err(protocol(
+        "file answer has neither `data.pages-index` nor `data.pages`",
+    ))
+}
+
+/// `(shape-id, shape)` pairs of a page, from an `objects` map or an
+/// `objects` array.
+fn object_entries(page: &Value) -> Vec<(String, &Value)> {
+    if let Some(map) = page.get("objects").and_then(Value::as_object) {
+        return map.iter().map(|(id, shape)| (id.clone(), shape)).collect();
+    }
+    if let Some(list) = page.get("objects").and_then(Value::as_array) {
+        return list
+            .iter()
+            .filter_map(|shape| {
+                shape
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(|id| (id.to_string(), shape))
+            })
+            .collect();
+    }
+    Vec::new()
 }
 
 /// Page id, name and object count for every page, in file order.
 pub fn pages(file: &Value) -> Result<Vec<PageSummary>, PenpotterError> {
-    let index = pages_index(file)?;
-    let mut out = Vec::with_capacity(index.len());
-    for (id, page) in index {
+    let entries = page_entries(file)?;
+    let mut out = Vec::with_capacity(entries.len());
+    for (id, page) in entries {
         let name = page
             .get("name")
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        let objects = page
-            .get("objects")
-            .and_then(Value::as_object)
-            .map_or(0, Map::len);
-        out.push(PageSummary {
-            id: id.clone(),
-            name,
-            objects,
-        });
+        let objects = object_entries(page).len();
+        out.push(PageSummary { id, name, objects });
     }
     Ok(out)
-}
-
-fn objects_of(page: &Value) -> Option<&Map<String, Value>> {
-    page.get("objects").and_then(Value::as_object)
 }
 
 fn shape_ref(page_id: &str, id: &str, shape: &Value) -> ShapeRef {
@@ -119,18 +151,15 @@ fn shape_ref(page_id: &str, id: &str, shape: &Value) -> ShapeRef {
 /// page's root frame and any other frame) in file order, falling back to the
 /// first non-root object. `None` for an empty file.
 pub fn select_shape(file: &Value) -> Result<Option<ShapeRef>, PenpotterError> {
-    let index = pages_index(file)?;
+    let entries = page_entries(file)?;
     let mut fallback: Option<ShapeRef> = None;
-    for (page_id, page) in index {
-        let Some(objects) = objects_of(page) else {
-            continue;
-        };
-        for (id, shape) in objects {
+    for (page_id, page) in entries {
+        for (id, shape) in object_entries(page) {
             // The page's root frame carries the page id; never touch it.
             if id == page_id {
                 continue;
             }
-            let candidate = shape_ref(page_id, id, shape);
+            let candidate = shape_ref(&page_id, &id, shape);
             if candidate.kind != "frame" {
                 return Ok(Some(candidate));
             }
@@ -144,11 +173,11 @@ pub fn select_shape(file: &Value) -> Result<Option<ShapeRef>, PenpotterError> {
 
 /// Looks up one shape by id across all pages.
 pub fn find_shape(file: &Value, shape_id: &str) -> Option<ShapeRef> {
-    let index = pages_index(file).ok()?;
-    for (page_id, page) in index {
-        let objects = objects_of(page)?;
-        if let Some(shape) = objects.get(shape_id) {
-            return Some(shape_ref(page_id, shape_id, shape));
+    for (page_id, page) in page_entries(file).ok()? {
+        for (id, shape) in object_entries(page) {
+            if id == shape_id {
+                return Some(shape_ref(&page_id, &id, shape));
+            }
         }
     }
     None
@@ -199,4 +228,54 @@ pub fn new_session_id() -> Result<String, PenpotterError> {
         &hex[16..20],
         &hex[20..32]
     ))
+}
+
+/// Typed key inventory of a JSON object, e.g.
+/// `id:string name:string revn:number data:object pages:array(3)` — used to
+/// diagnose an unexpected `get-file` answer shape without dumping the body.
+fn describe_object(value: &Value) -> String {
+    match value {
+        Value::Object(map) => map
+            .iter()
+            .map(|(key, item)| format!("{key}:{}", describe_type(item)))
+            .collect::<Vec<_>>()
+            .join(" "),
+        _ => describe_type(value),
+    }
+}
+
+fn describe_type(value: &Value) -> String {
+    match value {
+        Value::Null => "null".to_string(),
+        Value::Bool(_) => "bool".to_string(),
+        Value::Number(_) => "number".to_string(),
+        Value::String(_) => "string".to_string(),
+        Value::Array(list) => format!("array({})", list.len()),
+        Value::Object(map) => format!("object({})", map.len()),
+    }
+}
+
+/// Diagnostic lines for an unexpected `get-file` answer: the typed key
+/// inventory of the top level, of `data`, and of the first page (if any).
+pub fn describe_file(file: &Value) -> Vec<String> {
+    let mut out = vec![format!("  top-level: {}", describe_object(file))];
+    let Some(data) = file.get("data") else {
+        return out;
+    };
+    out.push(format!("  data: {}", describe_object(data)));
+    if let Some(first) = data
+        .get("pages")
+        .and_then(Value::as_array)
+        .and_then(|list| list.first())
+    {
+        out.push(format!("  data.pages[0]: {}", describe_object(first)));
+    }
+    if let Some(first) = data
+        .get("pages-index")
+        .and_then(Value::as_object)
+        .and_then(|map| map.values().next())
+    {
+        out.push(format!("  data.pages-index[*]: {}", describe_object(first)));
+    }
+    out
 }

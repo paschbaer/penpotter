@@ -4,15 +4,20 @@
 //!
 //! The flow is deliberately conservative: it touches exactly one attribute
 //! (`name`) of one existing shape and verifies the effect by reading the file
-//! back.
+//! back. Three probe modes exist to learn the API without guessing:
+//! `--probe` (path prefix), `--probe-rpcs` (empty bodies → which parameters
+//! Penpot names as missing) and `--probe-shapes` (candidate bodies carrying
+//! random UUIDs, so nothing can be found or modified).
 
 use serde_json::{json, Value};
 
 use penpotter_core::PenpotterError;
 
+use crate::body;
 use crate::config::PenpotConfig;
 use crate::files::{self, FileRevision, ShapeRef};
 use crate::response;
+use crate::rpc::PenpotCommand;
 use crate::transport::{PenpotHttp, PenpotRequest};
 
 fn send(
@@ -76,8 +81,24 @@ pub fn run(
 ) -> Result<String, PenpotterError> {
     let mut lines = Vec::new();
     let before = get_file(http, config, file_id)?;
-    let revision = files::parse_revision(&before)?;
-    let pages = files::pages(&before)?;
+    let revision = match files::parse_revision(&before) {
+        Ok(revision) => revision,
+        Err(error) => {
+            lines.push(format!("file answer not understood: {}", error.text()));
+            lines.extend(files::describe_file(&before));
+            lines.push("VERDICT: cannot read the file answer".to_string());
+            return Ok(lines.join("\n"));
+        }
+    };
+    let pages = match files::pages(&before) {
+        Ok(pages) => pages,
+        Err(error) => {
+            lines.push(format!("file answer not understood: {}", error.text()));
+            lines.extend(files::describe_file(&before));
+            lines.push("VERDICT: cannot read the file answer".to_string());
+            return Ok(lines.join("\n"));
+        }
+    };
     lines.push(format!(
         "file {} revn={} vern={} pages={}",
         revision.id,
@@ -192,7 +213,7 @@ pub fn probe(http: &dyn PenpotHttp, config: &PenpotConfig) -> String {
 /// side-effect free.
 pub fn probe_rpcs(http: &dyn PenpotHttp, config: &PenpotConfig) -> String {
     let mut lines = Vec::new();
-    for command in crate::rpc::PenpotCommand::ALL {
+    for command in PenpotCommand::ALL {
         let url = config.endpoint(command.rpc_name());
         let request = PenpotRequest {
             url: url.clone(),
@@ -207,6 +228,65 @@ pub fn probe_rpcs(http: &dyn PenpotHttp, config: &PenpotConfig) -> String {
                     command.rpc_name(),
                     answered.status,
                     body
+                ));
+            }
+            Err(error) => lines.push(format!("{} -> {error}", command.rpc_name())),
+        }
+    }
+    lines.join("\n")
+}
+
+/// Candidate arguments per command: random UUIDs for identifiers and a probe
+/// name for names. Nothing carries an id that exists in the workspace, so a
+/// successful validation still ends in "not found" — no mutation is possible.
+fn placeholder_args(command: PenpotCommand, uuid: &str) -> Value {
+    use PenpotCommand::*;
+    match command {
+        GetTeams => json!({}),
+        GetFile | RenameFile | DuplicateFile | DeleteFile => json!({ "fileId": uuid }),
+        GetProjectFiles | RenameProject | DeleteProject => json!({ "projectId": uuid }),
+        GetProjects | CreateProject => json!({ "teamId": uuid, "name": "penpotter-probe" }),
+        CreateFile => json!({ "projectId": uuid, "name": "penpotter-probe" }),
+        SearchFiles => json!({ "teamId": uuid }),
+    }
+}
+
+/// Sends the adapter's own candidate body to every RPC but with random UUIDs,
+/// and reports whether Penpot's validation accepted the body shape (any answer
+/// other than a `params-validation` error means the keys are right).
+pub fn probe_shapes(http: &dyn PenpotHttp, config: &PenpotConfig) -> String {
+    let mut lines = Vec::new();
+    for command in PenpotCommand::ALL {
+        let uuid = match files::new_session_id() {
+            Ok(uuid) => uuid,
+            Err(error) => return error.text(),
+        };
+        let args = placeholder_args(command, &uuid);
+        let body = match body::build_body(command, &args) {
+            Ok(body) => body,
+            Err(error) => {
+                lines.push(format!("{} -> body rejected locally: {}", command.rpc_name(), error.text()));
+                continue;
+            }
+        };
+        let url = config.endpoint(command.rpc_name());
+        let request = PenpotRequest {
+            url: url.clone(),
+            token: config.token().to_string(),
+            body,
+        };
+        match http.post_json(&request) {
+            Ok(answered) => {
+                let text: String = answered.body.to_string().chars().take(200).collect();
+                let verdict = if answered.status == 400 && text.contains("params-validation") {
+                    "BODY-SHAPE MISMATCH"
+                } else {
+                    "validation passed"
+                };
+                lines.push(format!(
+                    "{} -> HTTP {} [{verdict}] {text}",
+                    command.rpc_name(),
+                    answered.status
                 ));
             }
             Err(error) => lines.push(format!("{} -> {error}", command.rpc_name())),

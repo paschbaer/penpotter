@@ -59,3 +59,16 @@ i.e. without a browser, a plugin or the Penpot MCP bridge.
 
 - Field names of `rename-file`/`duplicate-file`/`delete-*` still rest on the
   endpoint docs (F-P2-1).
+
+## Spike findings (2026-12-28, live instance)
+
+- The RPC path prefix is `/api/rpc/command/`; `/api/main/` answers 404.
+- Penpot answers Transit by default; `Accept: application/json` makes the
+  bodies plain JSON.
+- Required body keys named by Penpot's validation: `get-file`/`delete-file`/
+  `delete-project`/`rename-*` use `id`, `duplicate-file` uses `file-id`,
+  `get-project-files` uses `project-id`, `get-projects`/`search-files`/
+  `create-project` use `team-id`, `create-file` uses `name` + `project-id`.
+- The file answer shape is still unknown: `data.pages-index` is absent, the
+  spike now prints a typed key inventory and accepts `data.pages` arrays too.
+  Open follow-up F-P3-2.

@@ -69,3 +69,9 @@ a live instance outstanding.
   configuration, two review rounds.
 - 2026-12-28: merged to `develop`; `feature/002-penpotter-change-protocol`
   started with the change-protocol spike.
+
+- 2026-12-28: spike learned the live API: `/api/rpc/command/` prefix, JSON via
+  `Accept: application/json`, per-RPC body keys pinned by `--probe-rpcs`
+  (`id` vs `file-id` vs `project-id`; `delete-*` use `id`), `--probe-shapes`
+  for candidate bodies, typed key inventory for an unknown file-answer shape.
+  Tests: 178 green, clippy clean.

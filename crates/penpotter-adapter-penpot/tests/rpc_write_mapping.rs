@@ -79,7 +79,7 @@ fn rename_project_maps_project_id_and_name() {
     assert_eq!(calls[0].url, "https://penpot.test/api/rpc/command/rename-project");
     assert_eq!(
         calls[0].body,
-        json!({"project-id": "project-1", "name": "Renamed"})
+        json!({"id": "project-1", "name": "Renamed"})
     );
 }
 
@@ -101,9 +101,9 @@ fn delete_project_and_file_send_only_the_identifier() {
 
     let calls = http.calls();
     assert_eq!(calls[0].url, "https://penpot.test/api/rpc/command/delete-project");
-    assert_eq!(calls[0].body, json!({"project-id": "project-1"}));
+    assert_eq!(calls[0].body, json!({"id": "project-1"}));
     assert_eq!(calls[1].url, "https://penpot.test/api/rpc/command/delete-file");
-    assert_eq!(calls[1].body, json!({"file-id": "file-1"}));
+    assert_eq!(calls[1].body, json!({"id": "file-1"}));
 }
 
 #[test]
