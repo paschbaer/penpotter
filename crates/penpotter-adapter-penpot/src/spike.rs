@@ -1,0 +1,159 @@
+//! Spike: prove that a file can be read and modified through the REST API
+//! alone (`get-file` → `update-file` with a `mod-obj` change → `get-file`
+//! again), without a browser, a plugin or the Penpot MCP bridge.
+//!
+//! The flow is deliberately conservative: it touches exactly one attribute
+//! (`name`) of one existing shape and verifies the effect by reading the file
+//! back.
+
+use serde_json::{json, Value};
+
+use penpotter_core::PenpotterError;
+
+use crate::config::PenpotConfig;
+use crate::files::{self, FileRevision, ShapeRef};
+use crate::response;
+use crate::transport::{PenpotHttp, PenpotRequest};
+
+fn send(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    rpc: &str,
+    body: Value,
+) -> Result<Value, PenpotterError> {
+    let request = PenpotRequest {
+        url: config.endpoint(rpc),
+        token: config.token().to_string(),
+        body,
+    };
+    let answered = http
+        .post_json(&request)
+        .map_err(response::from_transport_error)?;
+    if (200..300).contains(&answered.status) {
+        return Ok(answered.body);
+    }
+    Err(response::error_for_status(answered.status, &answered.body))
+}
+
+/// Reads one file (`get-file`).
+pub fn get_file(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    file_id: &str,
+) -> Result<Value, PenpotterError> {
+    send(http, config, "get-file", json!({ "file-id": file_id }))
+}
+
+/// Applies changes to a file at a known revision (`update-file`).
+pub fn update_file(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    file_id: &str,
+    session_id: &str,
+    revision: &FileRevision,
+    changes: &[Value],
+) -> Result<Value, PenpotterError> {
+    let body = files::update_file_body(
+        file_id,
+        session_id,
+        revision.revn,
+        revision.vern,
+        changes,
+    );
+    send(http, config, "update-file", body)
+}
+
+/// Runs the spike: read the file, optionally rename one shape, read back.
+/// Returns a human-readable diagnostic report; the caller prints it.
+pub fn run(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    file_id: &str,
+    rename_to: Option<&str>,
+) -> Result<String, PenpotterError> {
+    let mut lines = Vec::new();
+    let before = get_file(http, config, file_id)?;
+    let revision = files::parse_revision(&before)?;
+    let pages = files::pages(&before)?;
+    lines.push(format!(
+        "file {} revn={} vern={} pages={}",
+        revision.id,
+        revision.revn,
+        revision.vern,
+        pages.len()
+    ));
+    for page in &pages {
+        lines.push(format!(
+            "  page {} name={:?} objects={}",
+            page.id, page.name, page.objects
+        ));
+    }
+    let Some(shape) = files::select_shape(&before)? else {
+        lines.push("no shape to address: the file has no editable object".to_string());
+        return Ok(lines.join("\n"));
+    };
+    lines.push(format!(
+        "  shape {} page={} type={} name={:?}",
+        shape.id, shape.page_id, shape.kind, shape.name
+    ));
+
+    let Some(new_name) = rename_to else {
+        lines.push("read-only run: pass --rename <name> to send one mod-obj change".to_string());
+        return Ok(lines.join("\n"));
+    };
+
+    let session_id = files::new_session_id()?;
+    let change = files::mod_obj_set(&shape.page_id, &shape.id, "name", json!(new_name));
+    let answer = update_file(http, config, file_id, &session_id, &revision, &[change])?;
+    lines.push(format!(
+        "update-file sent: session={} change=mod-obj set name={:?}",
+        session_id, new_name
+    ));
+    lines.push(format!(
+        "update-file answered: {}",
+        summarize(&answer)
+    ));
+
+    let after = get_file(http, config, file_id)?;
+    let after_revision = files::parse_revision(&after)?;
+    let after_shape = files::find_shape(&after, &shape.id);
+    lines.push(format!(
+        "file after: revn={} vern={}",
+        after_revision.revn, after_revision.vern
+    ));
+    let verdict = judge(&shape, new_name, &after_shape, &revision, &after_revision);
+    lines.push(verdict);
+    Ok(lines.join("\n"))
+}
+
+fn summarize(answer: &Value) -> String {
+    let revn = answer.get("revn").and_then(Value::as_u64);
+    let vern = answer.get("vern").and_then(Value::as_u64);
+    match (revn, vern) {
+        (Some(revn), Some(vern)) => format!("revn={revn} vern={vern}"),
+        _ => "no revision in the answer".to_string(),
+    }
+}
+
+fn judge(
+    before: &ShapeRef,
+    new_name: &str,
+    after_shape: &Option<ShapeRef>,
+    before_rev: &FileRevision,
+    after_rev: &FileRevision,
+) -> String {
+    match after_shape {
+        Some(after) if after.name == new_name => format!(
+            "VERDICT: change applied — shape {} is now named {:?} (revn {} -> {})",
+            after.id, after.name, before_rev.revn, after_rev.revn
+        ),
+        Some(after) => format!(
+            "VERDICT: change NOT applied — shape {} is still named {:?} (was {:?}), revn {} -> {}",
+            after.id, after.name, before.name, before_rev.revn, after_rev.revn
+        ),
+        None => format!(
+            "VERDICT: shape {} disappeared after the change (revn {} -> {})",
+            before.id, before_rev.revn, after_rev.revn
+        ),
+    }
+}

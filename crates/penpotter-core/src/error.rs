@@ -15,6 +15,7 @@ pub enum ErrorCode {
     TransportUnavailable,
     UpstreamUnauthorized,
     UpstreamFailed,
+    UpstreamProtocol,
     Internal,
 }
 
@@ -31,6 +32,7 @@ impl ErrorCode {
             ErrorCode::TransportUnavailable => "upstream.transport_unavailable",
             ErrorCode::UpstreamUnauthorized => "upstream.unauthorized",
             ErrorCode::UpstreamFailed => "upstream.error",
+            ErrorCode::UpstreamProtocol => "upstream.protocol",
             ErrorCode::Internal => "internal.error",
         }
     }

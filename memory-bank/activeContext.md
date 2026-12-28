@@ -2,45 +2,44 @@
 
 ## Current Focus
 
-P2 close-out in the guidance workflow session
-`session-180d0886-369e-4316-8085-c8ea6cbd663b` on
-`feature/001-penpotter-scaffold`: independent review done, medium findings
-fixed.
+`feature/002-penpotter-change-protocol` prepares the spike that proves design
+edits through the Penpot REST change protocol (`get-file` → `update-file`),
+i.e. without a browser, a plugin or the Penpot MCP bridge.
 
 ## Current State
 
-- `crates/penpotter-core`: ports (`ToolDispatcher`, `ToolCatalog`,
-  `ProgressEvent`/`ProgressSink`/`ProgressSinkFactory`, `PenpotterError` +
-  `ErrorCode` incl. `ConfigurationMissing`, `ConfigurationInvalid`,
-  `TransportUnavailable`, `UpstreamUnauthorized`, `UpstreamFailed`).
-- `crates/penpotter-adapter-penpot`: 12 RPCs, body mapping, response mapping,
-  `PenpotConfig` (token validated as header-safe, Debug redacted),
-  `PenpotHttp` port, `ReqwestTransport` (blocking reqwest + rustls, redirects
-  disabled, response capped at 8 MiB, timeout clamped 100-120000 ms),
-  `UnavailableTransport` fallback, `PenpotDispatcher`.
-- `crates/penpotter-mcp-server`: wire (validates the JSON-RPC frame shape,
-  `-32600` for non-object bodies and missing/non-string `method`),
-  stdio, streamable HTTP, legacy HTTP+SSE, startup env contract, frozen catalog
-  (13 tools), `RoutingDispatcher`, composition root in `main.rs`.
-- Tests: 154 green across the workspace; `clippy -D warnings` clean.
-- `memory-bank/remaining-work-plan.md`: one open follow-up (F-P2-1), one
-  accepted observation (R16).
+- `develop` holds the merged P1/P2 work (`b368b69`).
+- `crates/penpotter-adapter-penpot/src/files.rs`: file model subset
+  (`FileRevision`, `pages`, `select_shape`, `find_shape`) and the change
+  builders (`mod_obj_set`, `update_file_body`, `new_session_id`).
+- `crates/penpotter-adapter-penpot/src/spike.rs`: the read → change → read-back
+  flow with a verdict line.
+- `penpotter-spike` binary: `--file <file-id>` (read-only) and
+  `--rename "<name>"` (one `mod-obj` set change plus verification).
+- `penpotter-core`: new `ErrorCode::UpstreamProtocol` (`upstream.protocol`) for
+  an unreadable file answer.
+- Tests: 168 green, `clippy -D warnings` clean; `tests/change_protocol.rs`
+  covers the mapping, the session id shape and the spike flow over the fake
+  transport.
 
 ## Recent Decisions
 
-- 2026-12-28: JSON-RPC frame validation and the `-32600` frame builder live in
-  `wire.rs`; HTTP and SSE reuse it, so both transports answer identically.
-- 2026-12-28: retryability is part of the agent-facing error text
-  (` (retryable)`) instead of a separate payload field.
-- 2026-12-28: the Penpot token is validated when configuration is resolved
-  (`contract.configuration_invalid`) instead of failing later in the transport.
-- 2026-12-28: the response body is read through a hard 8 MiB cap and redirects
-  are not followed.
+- 2026-12-28: design edits go through the documented RPC change protocol
+  (`update-file`), never through the plugin/browser bridge.
+- 2026-12-28: the spike touches one attribute of one shape and verifies by
+  reading the file again — no speculative `add-obj` until the write path is
+  proven.
 
 ## Next Actions
 
-1. Live smoke test of the write RPCs against a Penpot instance (also settles
-   F-P2-1: whether `duplicate-file` needs a `name`).
-2. Team operations (invitations, members, update-team) once their request
-   schemas are confirmed.
-3. Re-enable `arch-gate` after a GitNexus index for this workspace exists.
+1. Run the spike against a real Penpot instance (needs `PENPOTTER_PENPOT_TOKEN`
+   and a scratch file); record whether the `mod-obj`/`set` shape is accepted.
+2. If accepted: promote the change builders into tools
+   (`penpot_update_shape`, later `penpot_create_shape` with `add-obj`) and
+   resolve F-P2-1 (`duplicate-file` parameters).
+3. `arch-gate` stays `required: false` until a GitNexus index exists.
+
+## Open Questions
+
+- Field names of `rename-file`/`duplicate-file`/`delete-*` still rest on the
+  endpoint docs (F-P2-1).

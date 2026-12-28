@@ -6,6 +6,10 @@
 //! an MCP tool result. The socket is opened only by [`ReqwestTransport`]; the
 //! [`PenpotHttp`] port keeps tests and the composition root free of it.
 //!
+//! [`files`] and [`spike`] add the file-level change protocol (`get-file` →
+//! `update-file` with `mod-obj` changes) that lets the server edit designs
+//! without a browser.
+//!
 //! ```no_run
 //! use std::sync::Arc;
 //! use penpotter_adapter_penpot::{PenpotDispatcher, PenpotHttp, ReqwestTransport};
@@ -17,14 +21,17 @@ mod body;
 
 pub mod config;
 pub mod dispatcher;
+pub mod files;
 pub mod reqwest_transport;
 pub mod response;
 pub mod rpc;
+pub mod spike;
 pub mod transport;
 
 pub use body::NAME_MAX_CHARS;
 pub use config::{PenpotConfig, BASE_URL_ENV, DEFAULT_BASE_URL, TOKEN_ENV};
 pub use dispatcher::PenpotDispatcher;
+pub use files::{FileRevision, PageSummary, ShapeRef};
 pub use reqwest_transport::{
     resolve_timeout, timeout_from_env, timeout_from_lookup, ReqwestTransport, DEFAULT_TIMEOUT,
     MAX_RESPONSE_BYTES, MAX_TIMEOUT, MIN_TIMEOUT, TIMEOUT_ENV,

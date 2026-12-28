@@ -132,3 +132,30 @@ CARGO_PROFILE_DEV_DEBUG=0 ./tools/cargo-low.cmd clippy --workspace --all-targets
 ```
 
 `catalog-dump` prints the embedded tool catalog as pretty JSON.
+
+## Change protocol (design edits without a browser)
+
+The REST API edits files through *changes* (event sourcing): `get-file` returns
+the file with its `revn`/`vern`, and `update-file` applies a vector of changes
+against exactly that revision. `crates/penpotter-adapter-penpot/src/files.rs`
+holds the mapping half of that protocol (`parse_revision`, `pages`,
+`select_shape`, `mod_obj_set`, `update_file_body`, `new_session_id`); the spike
+runner `penpotter-spike` uses it to prove the round trip end to end.
+
+```bash
+# read-only: print revision, pages and the shape a change would address
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --file <file-id>
+
+# write: rename one shape via one `mod-obj` change and verify by reading back
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --file <file-id> --rename "Spike Rectangle"
+```
+
+The run is deliberately conservative: exactly one attribute (`name`) of one
+shape, idempotent (`set`, never increment) and minimal in scope, and the effect
+is verified by a second `get-file`. `update-file` needs a `session-id` (UUID v4
+minted per run) and the `revn`/`vern` read immediately before, so a concurrent
+edit makes Penpot reject the change instead of silently overwriting it.
+
+The same binary is the place to check the remaining unknowns against a real
+instance: whether Penpot accepts the `mod-obj`/`set` shape as sent, and whether
+`add-obj` (new shapes) and `duplicate-file` need further parameters.

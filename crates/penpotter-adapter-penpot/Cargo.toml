@@ -6,10 +6,15 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+[[bin]]
+name = "penpotter-spike"
+path = "src/bin/penpotter-spike.rs"
+
 [dependencies]
 penpotter-core = { path = "../penpotter-core" }
 serde_json = { workspace = true }
 reqwest = { workspace = true }
+getrandom = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
