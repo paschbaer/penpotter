@@ -243,18 +243,17 @@ fn create_rect(
     };
     let frame_id = match frame_wanted {
         Some(wanted) => {
-            let Some(frame) = files::find_shape_object(&before, &wanted)? else {
+            let Some(frame) = files::find_shape(&before, &wanted)? else {
                 return Err(args.invalid(&format!(
                     "frame {wanted} is not in file {}",
                     revision.id
                 )));
             };
-            if frame.get("type").and_then(Value::as_str) != Some("frame") {
+            if frame.kind != "frame" {
                 return Err(args.invalid(&format!("shape {wanted} is not a frame")));
             }
             // A frame of another page would make an inconsistent add-obj.
-            let frame_page = files::find_shape(&before, &wanted)?.map(|shape| shape.page_id);
-            if frame_page.as_deref() != Some(page_id.as_str()) {
+            if frame.page_id != page_id {
                 return Err(args.invalid(&format!(
                     "frame {wanted} is not on page {page_id}"
                 )));

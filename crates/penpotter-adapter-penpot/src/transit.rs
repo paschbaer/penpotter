@@ -12,6 +12,11 @@
 //! - keywords as `"~:name"`, UUIDs as `"~u<uuid>"`;
 //! - tagged values as `["~#tag", rep]`;
 //! - maps in the array form `["^ ", key, value, ...]` with keyword keys.
+//!
+//! Only keywords, UUIDs, numbers and records are emitted today. A plain
+//! string value would have to be escaped with a leading `~` when it starts
+//! with `~`, `^` or a backtick — the helper was dropped with the first
+//! implementation because no change carries one.
 
 use serde_json::{json, Value};
 
@@ -27,7 +32,8 @@ pub fn keyword(name: &str) -> Value {
     Value::String(format!("~:{name}"))
 }
 
-/// A `java.util.UUID` value.
+/// A `java.util.UUID` value. The caller must pass a [`is_uuid`]-shaped id:
+/// Penpot rejects a `~u` code that is not a UUID.
 pub fn uuid(id: &str) -> Value {
     Value::String(format!("~u{id}"))
 }

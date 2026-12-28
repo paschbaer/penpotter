@@ -459,7 +459,7 @@ fn an_unreadable_file_answer_is_a_protocol_error() {
     let http = Arc::new(RecordingHttp::ok(
         json!({ "id": FILE_ID, "revn": 12, "vern": 3 }),
     ));
-    let calls: [(&str, Value); 3] = [
+    let calls: [(&str, Value); 4] = [
         (
             "penpot_get_shape",
             json!({ "fileId": FILE_ID, "shapeId": RECT_ID }),
@@ -471,6 +471,13 @@ fn an_unreadable_file_answer_is_a_protocol_error() {
         (
             "penpot_set_shape_geometry",
             json!({ "fileId": FILE_ID, "shapeId": RECT_ID, "x": 99.0 }),
+        ),
+        (
+            "penpot_create_rect",
+            json!({
+                "fileId": FILE_ID, "name": "New rect",
+                "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0
+            }),
         ),
     ];
     for (tool, args) in calls {
@@ -500,4 +507,50 @@ fn the_geometry_schema_demands_at_least_one_geometry_key() {
         description.contains("at least one"),
         "description must name the constraint: {description}"
     );
+}
+
+#[test]
+fn create_rect_accepts_a_frame_of_the_requested_page() {
+    let state = Arc::new(Mutex::new((12u64, Option::<Value>::None)));
+    let responder_state = Arc::clone(&state);
+    let http = Arc::new(RecordingHttp::new(move |request: &PenpotRequest| {
+        let mut state = responder_state.lock().expect("state");
+        if request.url.ends_with("/get-file") {
+            let mut answer = two_page_file();
+            if let Some(shape) = &state.1 {
+                let id = shape["id"].as_str().expect("shape id").to_string();
+                answer["data"]["pagesIndex"][PAGE_ID]["objects"]
+                    .as_object_mut()
+                    .expect("objects map")
+                    .insert(id, shape.clone());
+            }
+            answer["revn"] = json!(state.0);
+            return Ok(PenpotResponse {
+                status: 200,
+                body: answer,
+            });
+        }
+        state.0 += 1;
+        state.1 = Some(request.body["changes"][0]["obj"].clone());
+        Ok(PenpotResponse {
+            status: 200,
+            body: json!({ "revn": state.0 }),
+        })
+    }));
+
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_create_rect",
+        &json!({
+            "fileId": FILE_ID, "pageId": PAGE_ID, "frameId": ROOT_ID,
+            "name": "In root frame", "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["verified"], json!(true));
+    assert_eq!(payload["pageId"], json!(PAGE_ID));
+    assert_eq!(payload["frameId"], json!(ROOT_ID));
+    assert_eq!(http.calls().len(), 3, "read -> add-obj -> read");
 }

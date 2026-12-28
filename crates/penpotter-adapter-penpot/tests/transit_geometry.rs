@@ -5,11 +5,11 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
-use penpotter_adapter_penpot::files::RectBox;
+use penpotter_adapter_penpot::files::{FileRevision, RectBox};
 use penpotter_adapter_penpot::geometry;
 use penpotter_adapter_penpot::transit;
-use penpotter_adapter_penpot::{BodyEncoding, PenpotRequest, PenpotResponse};
-use penpotter_core::ToolDispatcher;
+use penpotter_adapter_penpot::{BodyEncoding, PenpotConfig, PenpotRequest, PenpotResponse};
+use penpotter_core::{ErrorCode, ToolDispatcher};
 use serde_json::{json, Value};
 
 use support::RecordingHttp;
@@ -219,10 +219,6 @@ fn set_shape_geometry_rejects_a_noop_a_bad_size_a_rotation_a_container_and_an_un
 
 #[test]
 fn a_non_uuid_id_is_rejected_before_the_change_is_sent() {
-    use penpotter_adapter_penpot::files::FileRevision;
-    use penpotter_adapter_penpot::PenpotConfig;
-    use penpotter_core::ErrorCode;
-
     assert!(transit::is_uuid(FILE_ID));
     assert!(!transit::is_uuid("not-a-uuid"));
     assert!(!transit::is_uuid("11111111-1111-4111-8111-11111111111"));
@@ -247,5 +243,17 @@ fn a_non_uuid_id_is_rejected_before_the_change_is_sent() {
     )
     .expect_err("a non-UUID id cannot become a ~u code");
     assert_eq!(error.code, ErrorCode::InvalidArguments);
+    assert!(http.calls().is_empty(), "nothing may be sent");
+
+    let session_error = penpotter_adapter_penpot::change::update_file_transit(
+        &http,
+        &config,
+        FILE_ID,
+        "maybe-a-session",
+        &revision,
+        &[json!({})],
+    )
+    .expect_err("a non-UUID session id cannot become a ~u code");
+    assert_eq!(session_error.code, ErrorCode::InvalidArguments);
     assert!(http.calls().is_empty(), "nothing may be sent");
 }

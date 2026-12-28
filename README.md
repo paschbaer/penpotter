@@ -78,7 +78,7 @@ leave `selrect` and `points` stale. The change therefore sets the box, the
 `Rect` record (`~#rect`) and the four `Point` records (`~#point`) in one
 `mod-obj`; the answer reports `verified` from the read-back. Rotated shapes and
 containers (frames, groups) are rejected. A malformed `get-file` answer is reported as
-`upstream.protocol` rather than \"shape not in file\", and `penpot_create_rect`
+`upstream.protocol` rather than "shape not in file", and `penpot_create_rect`
 refuses a `frameId` that belongs to another page.
 
 Errors map onto contract codes: `upstream.unauthorized` (401/403),

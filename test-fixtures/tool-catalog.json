@@ -293,7 +293,7 @@
   },
   {
     "name": "penpot_create_rect",
-    "description": "Create a rectangle in a Penpot file (add-obj) and verify it by reading the file back.",
+    "description": "Create a rectangle in a Penpot file (add-obj) and verify it by reading the file back. When pageId is omitted the frameId must belong to the first page.",
     "inputSchema": {
       "type": "object",
       "properties": {
