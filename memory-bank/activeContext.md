@@ -24,9 +24,13 @@ version can be listed, previewed and restored.
 - `history.rs`: the file-history RPCs — `probe_history_rpcs`, `list_snapshots`
   (`get-file-snapshots`), `inspect_snapshot` (`get-file-snapshot`),
   `restore_snapshot_params`, `restore_snapshot` (`restore-file-snapshot`).
-- `spike.rs`: the spike flows (`run`, `create_rect`, the probe modes) and the
-  `penpotter-spike` CLI (subcommands incl. `probe-history`, `snapshots`,
-  `snapshot`, `snapshot-params`, `restore-snapshot`).
+- `spike.rs`: the spike flows (`run`, `create_rect`, `set_attr`, the probe
+  modes) and the `penpotter-spike` CLI (subcommands incl. `probe-history`,
+  `snapshots`, `snapshot`, `snapshot-params`, `restore-snapshot`, `raw-shape`,
+  `rename-shape`, `add-rect`, `set-attr`).
+- `geometry.rs`: the box mapping for a move/resize (`shape_box`,
+  `geometry_operations`, `geometry_matches`, `box_value`, `mod_obj_set_many`)
+  and the stored-geometry convention; not wired into a tool (F-P6-1).
 - `args.rs`: shared argument validation (unknown keys rejected, `name` 1..=250)
   for both the RPC tools (`body.rs`) and the semantic tools.
 - `shapes.rs`: semantic shape tools — `penpot_list_shapes`, `penpot_get_shape`,
@@ -34,8 +38,7 @@ version can be listed, previewed and restored.
   `response::text_result` wraps a JSON payload.
 - Frozen catalog (`test-fixtures/tool-catalog.json`) lists 17 tools:
   `penpotter_info`, 12 RPC tools, 4 shape tools.
-- Tests: 211 green (8 new in `tests/history_protocol.rs`), `clippy -D warnings`
-  clean.
+- Tests: 212 green, `clippy -D warnings` clean.
 
 ## Live findings (design.penpot.app, 2026-12-28)
 
@@ -66,6 +69,15 @@ version can be listed, previewed and restored.
   revisions): revn 68 → 69, 4 pages, 2097 shapes, the shape `2e037932-…` is
   named "Text" again — the file is back at the state the probe found. F-P4-1
   is handled.
+- Semantic shape tools live (scratch file): `penpot_create_rect` created a
+  120×80 rect (`63663bf8-…`, revn 72 → 73, verified), `penpot_rename_shape`
+  renamed it and back (revn 73 → 74 and 76 → 77, verified), and
+  `penpot_list_shapes` / `penpot_get_shape` answered the compact projections.
+- **Geometry is blocked by record-typed validation:** `mod-obj set x` answers
+  HTTP 200 and leaves `selrect`/`points` stale; `set selrect` / `set points`
+  answer HTTP 500 `assertion` "invalid shape found" — `rect?` is
+  `(instance? Rect o)` and points must be `Point` records, which a JSON body
+  never produces. `skip-validate` in the body does not bypass it. F-P6-1.
 
 ## Recent Decisions
 
@@ -82,13 +94,12 @@ version can be listed, previewed and restored.
 
 ## Next Actions
 
-1. Validate the semantic shape tools live (the coverage is fake-transport
-   only): a spike subcommand or an MCP client call against the scratch file
-   (F-P5-1).
-2. Build the geometry tool (`x`/`y`/`width`/`height`): first verify live how a
-   `mod-obj` set on the box affects `selrect` and `transform`.
-3. `arch-gate` stays `required: false` until a GitNexus index exists.
+1. Decide the geometry write path (F-P6-1): transit-encoded `update-file`
+   bodies with tagged records, `del-obj` + `add-obj` of the full object, or
+   defer geometry.
+2. `arch-gate` stays `required: false` until a GitNexus index exists.
 
 ## Open Questions
 
-- None blocking. F-P5-1 (live writes and geometry) is the next scope.
+- F-P6-1: which write path for geometry (transit / del + add / defer)? Needs a
+  user decision; no geometry tool is in the catalog until then.

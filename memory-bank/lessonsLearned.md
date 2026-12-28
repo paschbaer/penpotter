@@ -66,7 +66,31 @@ For every lesson, include:
   `crates/penpotter-adapter-penpot/tests/history_protocol.rs`.
 - **Status:** Validated
 
-## Avoid These Mistakes
+### Penpot's stored geometry is record-typed, so a JSON `mod-obj set` cannot write it
+
+- **Date:** 2026-12-28
+- **Context:** Building a geometry (move/resize) tool on the JSON change protocol.
+- **Observation:** `mod-obj` with `set x` answers HTTP 200 (revn 75) and leaves
+  `selrect`/`points` at the old values. Adding `set selrect` / `set points`
+  answers HTTP 500, code `assertion`, "invalid shape found '<id>'"; the malli
+  explain names `[:selrect]` with `[:fn app.common.geom.rect/rect?]` and
+  `[:points 0]` with `:app.common.geom.point/point`. `skip-validate: true` in
+  the `update-file` body does not skip this check.
+- **Root cause:** Penpot types the stored geometry as `Rect`/`Point` records
+  and `rect?` is `(instance? Rect o)` (`app.common.geom.rect`). The shape
+  schema decodes JSON maps into records on read and for `add-obj` objects, but
+  the `set` operation's `val` is `:any` — it reaches the shape as a plain map.
+  The frontend sends records over transit, which plain JSON cannot express.
+- **Lesson:** the change protocol is JSON-friendly for scalar attributes only.
+  Anything the shape schema types as a record (rects, points) needs either
+  transit or a path that decodes the whole object (`add-obj`).
+- **Action:** geometry stays unwired until the write path is chosen (F-P6-1);
+  `geometry.rs` documents the convention and the blocker.
+- **Evidence:** F-P6-1 in `memory-bank/remaining-work-plan.md`;
+  `crates/penpotter-adapter-penpot/src/geometry.rs`;
+  `crates/penpotter-adapter-penpot/src/spike.rs` (`set_attr`).
+- **Status:** Validated
+
 ## Avoid These Mistakes
 
 - **Sending `update-file` to a design file "because the ids are random".** It
@@ -74,6 +98,9 @@ For every lesson, include:
 - **Trusting the Penpot sources over the served schema.** The live instance
   named `:obj :x`/`:y`/`:width`/`:height` and then `:obj :selrect` as required
   keys of an `add-obj` object.
+- **Assuming a JSON `mod-obj set` can write any shape attribute.** Scalar
+  attributes are fine; `selrect` and `points` are records (`rect?`/`point?`),
+  so `set` on them is rejected — see the lesson above.
 
 ## Proposed Lessons
 

@@ -3,12 +3,12 @@
 ## Overall Status
 
 **Phase:** P3 change protocol — `mod-obj` and `add-obj`/`del-obj` are proven
-live end to end, the first semantic shape tools
-(`penpot_list_shapes`, `penpot_get_shape`, `penpot_rename_shape`,
-`penpot_create_rect`) are implemented and tested offline, and the file-history
-RPCs (`get-file-snapshots`, `get-file-snapshot`, `restore-file-snapshot`)
-restore a saved version (design file restored to snapshot revn 62). Next: live
-validation of the shape tools and the geometry tool.
+live end to end, the semantic shape tools (`penpot_list_shapes`,
+`penpot_get_shape`, `penpot_rename_shape`, `penpot_create_rect`) are live
+verified on the scratch file, and the file-history RPCs restore a saved
+version (design file restored to snapshot revn 62). Geometry
+(`x`/`y`/`width`/`height`) is blocked by Penpot's record-typed shape
+validation (F-P6-1) and waits for a decision.
 
 ## Completed
 
@@ -62,14 +62,26 @@ validation of the shape tools and the geometry tool.
       restored to snapshot revn 62 (`e7772416-37f3-8062-8009-2a99ef2189a0`):
       HTTP 204, revn 68 → 69, 4 pages / 2097 shapes, shape `2e037932-…` named
       "Text".
+- [x] Live validation of the semantic shape tools on the scratch file:
+      `add-rect` (`penpot_create_rect`) created `63663bf8-…` (revn 72 → 73,
+      `verified: true`), `rename-shape` (`penpot_rename_shape`) renamed it and
+      back (revn 73 → 74, 76 → 77), `list-shapes`/`get-shape` answered the
+      compact projections. New spike subcommands `raw-shape`, `rename-shape`,
+      `add-rect`, `set-attr`; new module `geometry.rs` (box mapping, not wired
+      into a tool).
+- [x] Live geometry experiments (F-P6-1): `mod-obj set x` accepted (revn 75)
+      with `selrect`/`points` left stale; `set selrect` / `set points`
+      rejected (HTTP 500 `assertion` "invalid shape found", `rect?` is
+      `instance? Rect`, points are `Point` records); `skip-validate` in the
+      body does not bypass it. The scratch shape was restored to its original
+      box (x 40, revn 77, name "penpot rect").
 
 ## In Progress
 
-- [ ] Geometry tool (`x`/`y`/`width`/`height` via `mod-obj` set): the
-      `selrect`/`transform` semantics of a box change are not yet verified
-      live.
-- [ ] Live validation of the semantic shape tools (fake-transport coverage
-      only so far).
+- [ ] Geometry tool: blocked. A JSON `mod-obj set` of `selrect` or `points`
+      is rejected by `update-file`; the scalars `x`/`y`/`width`/`height` are
+      accepted but leave `selrect`/`points` stale. Write path undecided
+      (F-P6-1); the pure mapping is prepared in `geometry.rs`.
 
 ## Planned
 
@@ -98,10 +110,10 @@ validation of the shape tools and the geometry tool.
 
 ### Milestone 3: Change protocol (P3)
 
-**Status:** In progress — 211 tests green, clippy clean; `mod-obj` and
+**Status:** In progress — 212 tests green, clippy clean; `mod-obj` and
 `add-obj`/`del-obj` proven live end to end on the scratch file; the semantic
-shape tools are implemented and tested offline; the design file is restored
-from its history (snapshot revn 62).
+shape tools are live verified there; the design file is restored from its
+history (snapshot revn 62); geometry waits for the F-P6-1 decision.
 
 ## Change Log
 
@@ -131,6 +143,10 @@ from its history (snapshot revn 62).
   `penpot_rename_shape`, `penpot_create_rect`) with compact projections,
   shared argument validation, 4 new catalog entries. Tests: 203 green, clippy
   clean.
+- 2026-12-28: live shape-tool run on the scratch file (`add-rect`,
+  `rename-shape`) and geometry experiments: JSON `mod-obj` writes scalars but
+  not `selrect`/`points` (record-typed validation, F-P6-1). Tests: 212 green,
+  clippy clean.
 - 2026-12-28: file history (F-P4-1): `probe-history` named the snapshot RPCs
   (`restore-file-snapshot` exists, `restore-file-version` does not); the design
   file was restored to snapshot revn 62 (revn 68 → 69, HTTP 204). Tests: 211
