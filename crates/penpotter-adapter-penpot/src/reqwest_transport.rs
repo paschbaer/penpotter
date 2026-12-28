@@ -98,8 +98,8 @@ impl PenpotHttp for ReqwestTransport {
             .client
             .post(&request.url)
             .header(AUTHORIZATION, authorization)
-            .header(CONTENT_TYPE, "application/json")
-            .header(ACCEPT, "application/json")
+            .header(CONTENT_TYPE, request.encoding.content_type())
+            .header(ACCEPT, request.accept.content_type())
             .body(request.body.to_string())
             .send()
             .map_err(|error| classify(&error))?;

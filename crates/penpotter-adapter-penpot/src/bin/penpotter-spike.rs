@@ -15,6 +15,7 @@ use std::process::ExitCode;
 use penpotter_adapter_penpot::config::PenpotConfig;
 use penpotter_adapter_penpot::history;
 use penpotter_adapter_penpot::shapes;
+use penpotter_adapter_penpot::probes;
 use penpotter_adapter_penpot::spike;
 use penpotter_adapter_penpot::timeout_from_env;
 use penpotter_adapter_penpot::ReqwestTransport;
@@ -40,6 +41,8 @@ const USAGE: &str = "usage: penpotter-spike <command> [args]\n  \
      raw-shape <file-id> <shape-id>  the stored object of one shape (geometry diagnostics)\n  \
      rename-shape <file-id> <shape-id> <name>  penpot_rename_shape through the tool layer\n  \
      add-rect <file-id> <name> <x> <y> <width> <height>  penpot_create_rect through the tool layer\n  \
+     set-geometry <file-id> <shape-id> <key>=<value> ...  penpot_set_shape_geometry (x, y, width, height)\
+  \
      set-attr <file-id> <shape-id> <attr>=<json> ...  one mod-obj with one set per argument";
 
 /// What the caller asked for.
@@ -84,6 +87,22 @@ enum Command {
         shape_id: String,
         pairs: Vec<(String, serde_json::Value)>,
     },
+    SetGeometry {
+        file_id: String,
+        shape_id: String,
+        pairs: Vec<(String, f64)>,
+    },
+    TransitProbe {
+        file_id: String,
+        shape_id: String,
+        rect_tag: String,
+        point_tag: String,
+    },
+    RegProbe {
+        file_id: String,
+        shape_id: String,
+    },
+    TransitTags(String),
     Rename { file_id: String, name: String },
 }
 
@@ -160,6 +179,44 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
             }
             Ok(Command::SetAttr { file_id, shape_id, pairs })
         }
+        "transit-tags" => {
+            Ok(Command::TransitTags(need(&mut rest, "transit-tags <file-id>")?))
+        }
+        "reg-probe" => {
+            let usage = "reg-probe <file-id> <shape-id>";
+            let file_id = need(&mut rest, usage)?;
+            let shape_id = need(&mut rest, usage)?;
+            Ok(Command::RegProbe { file_id, shape_id })
+        }
+        "transit-probe" => {
+            let usage = "transit-probe <file-id> <shape-id> <rect-tag> <point-tag>";
+            let file_id = need(&mut rest, usage)?;
+            let shape_id = need(&mut rest, usage)?;
+            let rect_tag = need(&mut rest, usage)?;
+            let point_tag = need(&mut rest, usage)?;
+            Ok(Command::TransitProbe { file_id, shape_id, rect_tag, point_tag })
+        }
+        "set-geometry" => {
+            let usage = "set-geometry <file-id> <shape-id> <key>=<value> ...";
+            let file_id = need(&mut rest, usage)?;
+            let shape_id = need(&mut rest, usage)?;
+            let mut pairs = Vec::new();
+            for raw in rest {
+                let (key, value) = raw
+                    .split_once('=')
+                    .ok_or_else(|| format!("argument {raw} of `{usage}` is not key=value"))?;
+                let parsed = value
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|number| number.is_finite())
+                    .ok_or_else(|| format!("value of {key} must be a number, got {value}"))?;
+                pairs.push((key.to_string(), parsed));
+            }
+            if pairs.is_empty() {
+                return Err(format!("missing argument for `{usage}`\n{USAGE}"));
+            }
+            Ok(Command::SetGeometry { file_id, shape_id, pairs })
+        }
         "rename" => {
             let file_id = need(&mut rest, "rename <file-id> <name>")?;
             let name = need(&mut rest, "rename <file-id> <name>")?;
@@ -212,8 +269,8 @@ fn main() -> ExitCode {
     };
 
     let report = match &command {
-        Command::Probe => Ok(spike::probe(&transport, &config)),
-        Command::ProbeRpcs => Ok(spike::probe_rpcs(&transport, &config)),
+        Command::Probe => Ok(probes::probe(&transport, &config)),
+        Command::ProbeRpcs => Ok(probes::probe_rpcs(&transport, &config)),
         Command::ProbeHistory => Ok(history::probe_history_rpcs(&transport, &config)),
         Command::Snapshots(file_id) => history::list_snapshots(&transport, &config, file_id),
         Command::SnapshotParams(file_id) => {
@@ -226,8 +283,8 @@ fn main() -> ExitCode {
             history::restore_snapshot(&transport, &config, file_id, snapshot_id)
         }
         Command::ProbeShapes(file_id) => match file_id.as_deref() {
-            Some(file_id) => spike::probe_add_obj(&transport, &config, file_id),
-            None => Ok(spike::probe_shapes(&transport, &config)),
+            Some(file_id) => probes::probe_add_obj(&transport, &config, file_id),
+            None => Ok(probes::probe_shapes(&transport, &config)),
         },
         Command::Inspect(file_id) => spike::inspect_file(&transport, &config, file_id),
         Command::Shapes(file_id) => spike::list_shapes(&transport, &config, file_id),
@@ -261,7 +318,28 @@ fn main() -> ExitCode {
             }),
         ),
         Command::SetAttr { file_id, shape_id, pairs } => {
-            spike::set_attr(&transport, &config, file_id, shape_id, pairs)
+            probes::set_attr(&transport, &config, file_id, shape_id, pairs)
+        }
+        Command::TransitTags(file_id) => probes::transit_tags(&transport, &config, file_id),
+        Command::RegProbe { file_id, shape_id } => {
+            probes::reg_objects_probe(&transport, &config, file_id, shape_id)
+        }
+        Command::TransitProbe { file_id, shape_id, rect_tag, point_tag } => probes::transit_probe(
+            &transport, &config, file_id, shape_id, rect_tag, point_tag,
+        ),
+        Command::SetGeometry { file_id, shape_id, pairs } => {
+            let mut tool_args = serde_json::Map::new();
+            tool_args.insert("fileId".to_string(), json!(file_id));
+            tool_args.insert("shapeId".to_string(), json!(shape_id));
+            for (key, value) in pairs {
+                tool_args.insert(key.clone(), json!(value));
+            }
+            shapes_call(
+                &transport,
+                &config,
+                "penpot_set_shape_geometry",
+                serde_json::Value::Object(tool_args),
+            )
         }
         Command::Rename { file_id, name } => {
             spike::run(&transport, &config, file_id, Some(name.as_str()))

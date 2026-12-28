@@ -44,6 +44,7 @@ constructed.
 | `penpot_get_shape` | `get-file` (projection) | `fileId`, `shapeId` (required) |
 | `penpot_rename_shape` | `get-file` → `update-file` (`mod-obj`) → `get-file` | `fileId`, `shapeId`, `name` (required) |
 | `penpot_create_rect` | `get-file` → `update-file` (`add-obj`) → `get-file` | `fileId`, `name`, `x`, `y`, `width`, `height` (required), `pageId`, `frameId` (optional) |
+| `penpot_set_shape_geometry` | `get-file` → `update-file` (`mod-obj`, Transit) → `get-file` | `fileId`, `shapeId` (required), `x`, `y`, `width`, `height` (optional, at least one must differ from the stored box) |
 
 Each Penpot tool posts to `<base>/api/rpc/command/<rpc>` with a kebab-case JSON body
 (`team-id`, `file-id`, `project-id`, `search-term`, `is-shared`) and the
@@ -54,7 +55,7 @@ Each Penpot tool posts to `<base>/api/rpc/command/<rpc>` with a kebab-case JSON 
 `penpot_delete_*` tools mutate Penpot state; the remaining tools are reads. A
 successful answer is returned verbatim as JSON text.
 
-The four shape tools are *composite*: they read the file (`get-file`), project a
+The five shape tools are *composite*: they read the file (`get-file`), project a
 bounded result and never return the raw file — a design file carries thousands
 of shapes. `penpot_list_shapes` answers `{fileId, revn, pages, totalShapes,
 matched, returned, truncated, shapes:[{id,type,name,pageId}]}` and
@@ -66,12 +67,17 @@ the given page and frame (default: the first page and its root frame, the nil
 UUID) and answers `{…, shapeId, pageId, frameId, verified, revnBefore,
 revnAfter}`.
 
-Geometry (`x`/`y`/`width`/`height` of an existing shape) has no tool yet: a
-JSON `mod-obj` `set` of `selrect` or `points` is rejected by `update-file`
-(HTTP 500, `assertion`, "invalid shape found") because Penpot types the stored
-geometry as `Rect`/`Point` records (`rect?` is `(instance? Rect o)`), while
-the scalars `x`/`y`/`width`/`height` are accepted and leave `selrect` and
-`points` stale. See F-P6-1 in `memory-bank/remaining-work-plan.md`.
+Geometry (`penpot_set_shape_geometry`) moves or resizes one unrotated leaf
+shape and is the one write that is **Transit-encoded** (`application/transit+json`
+body, JSON answer): that is the protocol Penpot's frontend speaks and the only
+way a `mod-obj` change can carry `selrect` and `points` — the stored geometry is
+typed as `Rect`/`Point` records (`rect?` is `(instance? Rect o)`), which a plain
+JSON map never is. A JSON body is rejected with HTTP 500 `assertion` ("invalid
+shape found"), and the scalars `x`/`y`/`width`/`height` alone are accepted but
+leave `selrect` and `points` stale. The change therefore sets the box, the
+`Rect` record (`~#rect`) and the four `Point` records (`~#point`) in one
+`mod-obj`; the answer reports `verified` from the read-back. Rotated shapes and
+containers (frames, groups) are rejected.
 
 Errors map onto contract codes: `upstream.unauthorized` (401/403),
 `upstream.error` (other non-2xx, non-JSON success bodies, oversized or
@@ -85,7 +91,7 @@ The frozen catalog lives in `test-fixtures/tool-catalog.json` and is the same
 file the server embeds at compile time (`registration::CATALOG_JSON`), so the
 served `tools/list` projection *is* the published fixture. Tests assert the
 served projection equals the fixture, that the catalog names equal
-`PenpotCommand::ALL` plus `penpotter_info` and the four shape tools, and that each advertised
+`PenpotCommand::ALL` plus `penpotter_info` and the five shape tools, and that each advertised
 `inputSchema` matches what the argument mapper accepts (properties, required
 keys, `name` limits).
 
@@ -286,15 +292,25 @@ The semantic shape tools run through the same entry point:
 # writes (scratch file only): create a rect, rename a shape, read back
 ./target/debug/penpotter-spike add-rect <file-id> <name> <x> <y> <width> <height>
 ./target/debug/penpotter-spike rename-shape <file-id> <shape-id> <name>
+# geometry through the tool layer (scratch file only): one Transit mod-obj
+./target/debug/penpotter-spike set-geometry <file-id> <shape-id> x=60
 # diagnostics: the stored object of one shape; one mod-obj with one set per argument
 ./target/debug/penpotter-spike raw-shape <file-id> <shape-id>
 ./target/debug/penpotter-spike set-attr <file-id> <shape-id> x=60 "selrect={\"x\":60}"
 ```
 
-`set-attr` is how the geometry blocker (F-P6-1) was bisected: `x=60` alone
-answers HTTP 200 and leaves the stored `selrect`/`points` at the old values,
-while any `selrect` or `points` value is rejected. It is a diagnostic, not a
-tool — it sends whatever it is given.
+`set-attr` is how F-P6-1 was bisected: `x=60` alone answers HTTP 200 and leaves
+the stored `selrect`/`points` at the old values, while a JSON `selrect` or
+`points` value is rejected. It is a diagnostic, not a tool — it sends whatever
+it is given.
+
+Transit diagnostics: `transit-tags <file-id>` reads the file with
+`Accept: application/transit+json` and lists the tags Penpot's Transit writer
+emits (`rect`, `point`, `shape`, `matrix`, …); the deployment's Transit reader
+understands the same short names. `transit-probe <file-id> <shape-id>
+<rect-tag> <point-tag>` sends one geometry change with those tags and prints
+the verbatim answer — with `rect` and `point` it answers HTTP 200 and the
+read-back shows the new box, `selrect` and `points`.
 
 A `get-file` answer carries the pages either as `data.pages-index` (object keyed
 by page id) or as `data.pages` (array of page objects); `objects` may be a map

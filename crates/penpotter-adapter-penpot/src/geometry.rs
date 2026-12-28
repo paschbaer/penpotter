@@ -22,6 +22,7 @@
 use serde_json::{json, Value};
 
 use crate::files::RectBox;
+use crate::transit;
 
 /// The stored box of a shape (`x`, `y`, `width`, `height`); `None` when the
 /// object carries no numeric box.
@@ -81,6 +82,46 @@ pub fn geometry_operations(rect: RectBox) -> Vec<Value> {
             ]),
         ),
     ]
+}
+
+/// The Transit-encoded `mod-obj` change that writes `rect` the way the
+/// frontend does: the scalars as numbers, `selrect` as a `Rect` record and
+/// `points` as four `Point` records — the only form Penpot accepts for those
+/// two attributes (see the `transit` module).
+pub fn transit_geometry_change(page_id: &str, shape_id: &str, rect: RectBox) -> Value {
+    transit_geometry_change_with(page_id, shape_id, rect, transit::RECT_TAG, transit::POINT_TAG)
+}
+
+/// The same change with explicit record tags: the probe uses it to find the
+/// tag names a deployment's Transit reader understands.
+pub fn transit_geometry_change_with(
+    page_id: &str,
+    shape_id: &str,
+    rect: RectBox,
+    rect_tag: &str,
+    point_tag: &str,
+) -> Value {
+    let set = |attr: &str, val: Value| {
+        transit::map(&[
+            ("type", transit::keyword("set")),
+            ("attr", transit::keyword(attr)),
+            ("val", val),
+        ])
+    };
+    let operations = Value::Array(vec![
+        set("x", json!(rect.x)),
+        set("y", json!(rect.y)),
+        set("width", json!(rect.width)),
+        set("height", json!(rect.height)),
+        set("selrect", transit::rect_record_with(rect, rect_tag)),
+        set("points", transit::corner_points_with(rect, point_tag)),
+    ]);
+    transit::map(&[
+        ("type", transit::keyword("mod-obj")),
+        ("id", transit::uuid(shape_id)),
+        ("page-id", transit::uuid(page_id)),
+        ("operations", operations),
+    ])
 }
 
 /// A `mod-obj` change carrying several `set` operations on one shape, applied

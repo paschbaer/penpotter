@@ -13,14 +13,16 @@ use crate::args::Args;
 use crate::change;
 use crate::config::PenpotConfig;
 use crate::files::{self, RectBox, ShapeRef};
+use crate::geometry;
 use crate::transport::PenpotHttp;
 
 /// Every semantic tool name, in catalog order.
-pub const TOOL_NAMES: [&str; 4] = [
+pub const TOOL_NAMES: [&str; 5] = [
     "penpot_list_shapes",
     "penpot_get_shape",
     "penpot_rename_shape",
     "penpot_create_rect",
+    "penpot_set_shape_geometry",
 ];
 
 /// Default and maximum number of shapes `penpot_list_shapes` answers.
@@ -44,6 +46,7 @@ pub fn call(
         "penpot_get_shape" => get_shape(http, config, args),
         "penpot_rename_shape" => rename_shape(http, config, args),
         "penpot_create_rect" => create_rect(http, config, args),
+        "penpot_set_shape_geometry" => set_shape_geometry(http, config, args),
         other => Err(PenpotterError::new(
             ErrorCode::ToolNotFound,
             format!("tool {other} is not a shape tool"),
@@ -271,6 +274,77 @@ fn create_rect(
         "width": rect.width,
         "height": rect.height,
         "verified": files::find_shape_object(&after, &shape_id).is_some(),
+        "revnBefore": revision.revn,
+        "revnAfter": after_revision.revn,
+    }))
+}
+
+/// Moves or resizes one unrotated leaf shape: one Transit-encoded `mod-obj`
+/// change writes the box, the `Rect` record and the four `Point` records (a
+/// plain JSON body cannot carry those two), and the read-back reports whether
+/// the stored geometry matches the requested box.
+fn set_shape_geometry(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    args: &Value,
+) -> Result<Value, PenpotterError> {
+    let args = Args::new("penpot_set_shape_geometry", args)?;
+    args.allow(&["fileId", "shapeId", "x", "y", "width", "height"])?;
+    let file_id = args.required_string("fileId")?;
+    let shape_id = args.required_string("shapeId")?;
+
+    let before = change::get_file(http, config, &file_id)?;
+    let revision = files::parse_revision(&before)?;
+    let page_id = files::find_shape(&before, &shape_id)
+        .map(|shape| shape.page_id)
+        .ok_or_else(|| not_found("penpot_set_shape_geometry", &shape_id, &revision.id))?;
+    let shape = files::find_shape_object(&before, &shape_id)
+        .ok_or_else(|| not_found("penpot_set_shape_geometry", &shape_id, &revision.id))?;
+    let Some(stored) = geometry::shape_box(shape) else {
+        return Err(args.invalid(&format!("shape {shape_id} carries no numeric box")));
+    };
+    let rect = RectBox {
+        x: args.optional_number("x")?.unwrap_or(stored.x),
+        y: args.optional_number("y")?.unwrap_or(stored.y),
+        width: args.optional_number("width")?.unwrap_or(stored.width),
+        height: args.optional_number("height")?.unwrap_or(stored.height),
+    };
+    if rect == stored {
+        return Err(args.invalid(
+            "no geometry change: x, y, width and height match the stored box",
+        ));
+    }
+    if rect.width <= 0.0 || rect.height <= 0.0 {
+        return Err(args.invalid("width and height must be greater than zero"));
+    }
+    if geometry::rotation_of(shape).unwrap_or(0.0) != 0.0 {
+        return Err(args.invalid(&format!(
+            "shape {shape_id} is rotated: only rotation 0 is supported"
+        )));
+    }
+    if geometry::has_children(shape) {
+        return Err(args.invalid(&format!(
+            "shape {shape_id} has children: only leaf shapes are supported"
+        )));
+    }
+
+    let edit = geometry::transit_geometry_change(&page_id, &shape_id, rect);
+    let session_id = files::new_session_id()?;
+    change::update_file_transit(http, config, &file_id, &session_id, &revision, &[edit])?;
+
+    let after = change::get_file(http, config, &file_id)?;
+    let after_revision = files::parse_revision(&after)?;
+    let verified = files::find_shape_object(&after, &shape_id)
+        .is_some_and(|stored| geometry::geometry_matches(stored, rect));
+    Ok(json!({
+        "fileId": after_revision.id,
+        "shapeId": shape_id,
+        "pageId": page_id,
+        "x": rect.x,
+        "y": rect.y,
+        "width": rect.width,
+        "height": rect.height,
+        "verified": verified,
         "revnBefore": revision.revn,
         "revnAfter": after_revision.revn,
     }))

@@ -6,7 +6,7 @@ use std::net::{SocketAddr, TcpListener};
 use std::sync::mpsc;
 use std::time::Duration;
 
-use penpotter_adapter_penpot::{PenpotHttp, PenpotRequest, ReqwestTransport, TransportError};
+use penpotter_adapter_penpot::{BodyEncoding, PenpotHttp, PenpotRequest, ReqwestTransport, TransportError};
 use serde_json::{json, Value};
 
 struct OneShot {
@@ -45,6 +45,8 @@ fn request(addr: SocketAddr) -> PenpotRequest {
         url: format!("http://{addr}/api/rpc/command/get-projects"),
         token: "tok-abc".to_string(),
         body: json!({ "teamId": "team-1" }),
+        encoding: BodyEncoding::Json,
+        accept: BodyEncoding::Json,
     }
 }
 
@@ -162,6 +164,8 @@ fn a_token_that_cannot_be_a_header_value_is_a_protocol_error() {
         url: "http://127.0.0.1:1/api/rpc/command/get-projects".to_string(),
         token: "bad\ntoken".to_string(),
         body: json!({}),
+        encoding: BodyEncoding::Json,
+        accept: BodyEncoding::Json,
     };
 
     let error = transport.post_json(&req).expect_err("invalid header value");

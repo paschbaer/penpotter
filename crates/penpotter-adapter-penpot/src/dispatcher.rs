@@ -11,7 +11,7 @@ use crate::config::PenpotConfig;
 use crate::response;
 use crate::rpc::{self, PenpotCommand};
 use crate::shapes;
-use crate::transport::{PenpotHttp, PenpotRequest};
+use crate::transport::{BodyEncoding, PenpotHttp, PenpotRequest};
 
 /// Dispatches the Penpot REST tools (`penpot_*`).
 ///
@@ -64,6 +64,8 @@ impl PenpotDispatcher {
             url: config.endpoint(command.rpc_name()),
             token: config.token().to_string(),
             body,
+            encoding: BodyEncoding::Json,
+            accept: BodyEncoding::Json,
         };
         let response = match self.http.post_json(&request) {
             Ok(response) => response,

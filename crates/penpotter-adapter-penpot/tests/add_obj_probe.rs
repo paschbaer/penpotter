@@ -6,7 +6,7 @@ mod support;
 use std::sync::Arc;
 
 use penpotter_adapter_penpot::files::{self, add_obj, shape_keys_lines};
-use penpotter_adapter_penpot::{spike, PenpotConfig, PenpotRequest, PenpotResponse};
+use penpotter_adapter_penpot::{probes, PenpotConfig, PenpotRequest, PenpotResponse};
 use serde_json::{json, Value};
 
 use support::RecordingHttp;
@@ -89,7 +89,7 @@ fn the_probe_sends_one_add_obj_change_per_candidate_against_a_random_page() {
             }),
         })
     }));
-    let report = spike::probe_add_obj(http.as_ref(), &config(), FILE_ID).expect("probe runs");
+    let report = probes::probe_add_obj(http.as_ref(), &config(), FILE_ID).expect("probe runs");
     assert!(report.contains("add-obj probe on file"), "{report}");
     assert!(report.contains("revn=12 vern=3"), "{report}");
     assert!(report.contains("HTTP 400"), "{report}");
@@ -129,14 +129,14 @@ fn the_probe_reports_a_transport_failure_per_candidate() {
             "no answer in time".to_string(),
         ))
     }));
-    let report = spike::probe_add_obj(http.as_ref(), &config(), FILE_ID).expect("probe runs");
+    let report = probes::probe_add_obj(http.as_ref(), &config(), FILE_ID).expect("probe runs");
     assert!(report.contains("no answer in time"), "{report}");
 }
 
 #[test]
 fn an_unreadable_file_answer_stops_the_probe() {
     let http = Arc::new(RecordingHttp::ok(json!({ "id": FILE_ID })));
-    let error = spike::probe_add_obj(http.as_ref(), &config(), FILE_ID).expect_err("no revn");
+    let error = probes::probe_add_obj(http.as_ref(), &config(), FILE_ID).expect_err("no revn");
     assert_eq!(error.code, penpotter_core::ErrorCode::UpstreamProtocol);
 }
 
@@ -156,8 +156,8 @@ fn candidate_pages_are_fresh_identifiers() {
             body: json!({ "revn": 13 }),
         })
     }));
-    spike::probe_add_obj(http.as_ref(), &config(), FILE_ID).expect("first run");
-    spike::probe_add_obj(http.as_ref(), &config(), FILE_ID).expect("second run");
+    probes::probe_add_obj(http.as_ref(), &config(), FILE_ID).expect("first run");
+    probes::probe_add_obj(http.as_ref(), &config(), FILE_ID).expect("second run");
     let pages: Vec<Value> = http
         .calls()
         .iter()

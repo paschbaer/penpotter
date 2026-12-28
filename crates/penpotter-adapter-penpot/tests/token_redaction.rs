@@ -5,7 +5,7 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
-use penpotter_adapter_penpot::{PenpotConfig, PenpotDispatcher, PenpotRequest, TransportError};
+use penpotter_adapter_penpot::{BodyEncoding, PenpotConfig, PenpotDispatcher, PenpotRequest, TransportError};
 use penpotter_core::progress::ProgressSink;
 use penpotter_core::ToolDispatcher;
 use serde_json::json;
@@ -24,6 +24,8 @@ fn the_debug_rendering_of_a_request_redacts_the_token() {
         url: "https://penpot.test/api/rpc/command/get-file".to_string(),
         token: TOKEN.to_string(),
         body: json!({}),
+        encoding: BodyEncoding::Json,
+        accept: BodyEncoding::Json,
     };
 
     let rendered = format!("{request:?}");

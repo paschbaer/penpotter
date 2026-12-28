@@ -26,11 +26,13 @@ pub mod dispatcher;
 pub mod files;
 pub mod geometry;
 pub mod history;
+pub mod probes;
 pub mod reqwest_transport;
 pub mod response;
 pub mod rpc;
 pub mod shapes;
 pub mod spike;
+pub mod transit;
 pub mod transport;
 
 pub use args::NAME_MAX_CHARS;
@@ -46,5 +48,6 @@ pub use reqwest_transport::{
 };
 pub use rpc::PenpotCommand;
 pub use transport::{
+    BodyEncoding,
     PenpotHttp, PenpotRequest, PenpotResponse, TransportError, UnavailableTransport,
 };

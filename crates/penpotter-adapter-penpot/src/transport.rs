@@ -12,6 +12,30 @@ pub struct PenpotRequest {
     pub url: String,
     pub token: String,
     pub body: Value,
+    /// How the body bytes are encoded — plain JSON or Transit JSON.
+    pub encoding: BodyEncoding,
+    /// Which media type the answer is requested in.
+    pub accept: BodyEncoding,
+}
+
+/// The media type a request body is sent in. Penpot's own frontend speaks
+/// Transit; the geometry records (`Rect`, `Point`) only survive a `mod-obj`
+/// change in that encoding (see the `transit` module).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BodyEncoding {
+    #[default]
+    Json,
+    Transit,
+}
+
+impl BodyEncoding {
+    /// The `Content-Type` header value for this encoding.
+    pub fn content_type(self) -> &'static str {
+        match self {
+            BodyEncoding::Json => "application/json",
+            BodyEncoding::Transit => "application/transit+json",
+        }
+    }
 }
 
 impl std::fmt::Debug for PenpotRequest {
@@ -20,6 +44,8 @@ impl std::fmt::Debug for PenpotRequest {
         f.debug_struct("PenpotRequest")
             .field("url", &self.url)
             .field("token", &"<redacted>")
+            .field("encoding", &self.encoding)
+            .field("accept", &self.accept)
             .field("body", &self.body)
             .finish()
     }
