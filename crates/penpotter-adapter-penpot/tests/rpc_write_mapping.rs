@@ -28,7 +28,7 @@ fn get_teams_sends_an_empty_body() {
 
     assert!(!support::is_error(&result));
     let calls = http.calls();
-    assert_eq!(calls[0].url, "https://penpot.test/api/main/get-teams");
+    assert_eq!(calls[0].url, "https://penpot.test/api/rpc/command/get-teams");
     assert_eq!(calls[0].body, json!({}));
 }
 
@@ -56,7 +56,7 @@ fn create_project_maps_team_id_and_name() {
 
     assert!(!support::is_error(&result));
     let calls = http.calls();
-    assert_eq!(calls[0].url, "https://penpot.test/api/main/create-project");
+    assert_eq!(calls[0].url, "https://penpot.test/api/rpc/command/create-project");
     assert_eq!(
         calls[0].body,
         json!({"team-id": "team-1", "name": "Design system"})
@@ -76,7 +76,7 @@ fn rename_project_maps_project_id_and_name() {
 
     assert!(!support::is_error(&result));
     let calls = http.calls();
-    assert_eq!(calls[0].url, "https://penpot.test/api/main/rename-project");
+    assert_eq!(calls[0].url, "https://penpot.test/api/rpc/command/rename-project");
     assert_eq!(
         calls[0].body,
         json!({"project-id": "project-1", "name": "Renamed"})
@@ -100,9 +100,9 @@ fn delete_project_and_file_send_only_the_identifier() {
     );
 
     let calls = http.calls();
-    assert_eq!(calls[0].url, "https://penpot.test/api/main/delete-project");
+    assert_eq!(calls[0].url, "https://penpot.test/api/rpc/command/delete-project");
     assert_eq!(calls[0].body, json!({"project-id": "project-1"}));
-    assert_eq!(calls[1].url, "https://penpot.test/api/main/delete-file");
+    assert_eq!(calls[1].url, "https://penpot.test/api/rpc/command/delete-file");
     assert_eq!(calls[1].body, json!({"file-id": "file-1"}));
 }
 
@@ -119,7 +119,7 @@ fn create_file_maps_project_id_and_name() {
 
     assert!(!support::is_error(&result));
     let calls = http.calls();
-    assert_eq!(calls[0].url, "https://penpot.test/api/main/create-file");
+    assert_eq!(calls[0].url, "https://penpot.test/api/rpc/command/create-file");
     assert_eq!(
         calls[0].body,
         json!({"project-id": "project-1", "name": "Landing page"})
@@ -177,12 +177,12 @@ fn rename_file_and_duplicate_file_map_the_file_id() {
     );
 
     let calls = http.calls();
-    assert_eq!(calls[0].url, "https://penpot.test/api/main/rename-file");
+    assert_eq!(calls[0].url, "https://penpot.test/api/rpc/command/rename-file");
     assert_eq!(
         calls[0].body,
         json!({"file-id": "file-1", "name": "Renamed file"})
     );
-    assert_eq!(calls[1].url, "https://penpot.test/api/main/duplicate-file");
+    assert_eq!(calls[1].url, "https://penpot.test/api/rpc/command/duplicate-file");
     assert_eq!(calls[1].body, json!({"file-id": "file-1"}));
 }
 
@@ -257,7 +257,7 @@ fn every_command_reaches_its_rpc_endpoint() {
         let calls = http.calls();
         assert_eq!(calls.len(), 1, "{} made no request", command.tool_name());
         assert!(
-            calls[0].url.ends_with(&format!("/api/main/{}", command.rpc_name())),
+            calls[0].url.ends_with(&format!("/api/rpc/command/{}", command.rpc_name())),
             "{} posted to {}",
             command.tool_name(),
             calls[0].url

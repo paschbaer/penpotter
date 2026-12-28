@@ -64,10 +64,15 @@ impl PenpotDispatcher {
             token: config.token().to_string(),
             body,
         };
-        let response = self
-            .http
-            .post_json(&request)
-            .map_err(response::from_transport_error)?;
+        let response = match self.http.post_json(&request) {
+            Ok(response) => response,
+            Err(error) => {
+                return Err(response::with_url(
+                    response::from_transport_error(error),
+                    &request.url,
+                ))
+            }
+        };
         emit(
             &sink,
             1,
@@ -78,6 +83,7 @@ impl PenpotDispatcher {
             ),
         );
         response::map_response(&response)
+            .map_err(|error| response::with_url(error, &request.url))
     }
 }
 

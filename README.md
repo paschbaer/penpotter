@@ -41,7 +41,7 @@ constructed.
 | `penpot_duplicate_file` | `duplicate-file` | `fileId` (required) |
 | `penpot_delete_file` | `delete-file` | `fileId` (required) |
 
-Each Penpot tool posts to `<base>/api/main/<rpc>` with a kebab-case JSON body
+Each Penpot tool posts to `<base>/api/rpc/command/<rpc>` with a kebab-case JSON body
 (`team-id`, `file-id`, `project-id`, `search-term`, `is-shared`) and the
 `Authorization: Token <token>` header. Unknown arguments are rejected with
 `contract.invalid_arguments`; a `name` must be 1-250 characters (Penpot's own
@@ -95,6 +95,7 @@ Bearer auth: set `PENPOTTER_AUTH_TOKEN` and every HTTP endpoint requires
 |---|---|---|
 | `PENPOTTER_PENPOT_TOKEN` | unset | Penpot access token (`Authorization: Token …`); required for every `penpot_*` call; ASCII without spaces/control characters |
 | `PENPOTTER_PENPOT_BASE_URL` | `https://design.penpot.app` | Penpot origin override |
+| `PENPOTTER_PENPOT_PATH_PREFIX` | `/api/rpc/command/` | RPC path prefix below the origin (normalized to `/…/`); set `/api/main/` for deployments that only serve the legacy route |
 | `PENPOTTER_PENPOT_TIMEOUT_MS` | `30000` | Penpot HTTP request timeout in milliseconds; a positive number wins, clamped to 100-120000 ms |
 | `PENPOTTER_BIND_HOST` | `127.0.0.1` | bind host; a non-loopback host is refused unless opted in |
 | `PENPOTTER_ALLOW_NON_LOOPBACK` | unset | operator opt-in (`1`/`true`) for a non-loopback bind host (containers) |
@@ -132,6 +133,23 @@ CARGO_PROFILE_DEV_DEBUG=0 ./tools/cargo-low.cmd clippy --workspace --all-targets
 ```
 
 `catalog-dump` prints the embedded tool catalog as pretty JSON.
+
+## Change-protocol spike
+
+`penpotter-spike` proves that a file can be read and changed through the RPC API
+alone (no browser, no plugin, no Penpot MCP bridge):
+
+```bash
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --probe
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --file <file-id>
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --file <file-id> --rename "Spike Rectangle"
+```
+
+`--probe` calls `get-teams` once per known path prefix (`/api/rpc/command/` and
+`/api/main/`) and prints the HTTP status, so a 404 immediately shows which route
+the deployment serves. `--file <id>` alone is read-only (revision, pages, first
+editable shape); `--rename` sends one `update-file` with a single `mod-obj`
+`set` operation and verifies the result by reading the file back.
 
 ## Change protocol (design edits without a browser)
 

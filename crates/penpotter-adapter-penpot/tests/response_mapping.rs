@@ -79,7 +79,28 @@ fn a_large_error_body_is_truncated() {
         json!({"fileId": "file-1"}),
     ));
 
-    assert!(text.len() < 400, "message not truncated: {} chars", text.len());
+    assert!(
+        text.len() < 500,
+        "message not truncated: {} chars",
+        text.len()
+    );
+    assert!(text.contains("(POST https://penpot.test/api/rpc/command/get-file)"), "{text}");
+}
+
+#[test]
+fn an_upstream_error_names_the_requested_url_without_the_token() {
+    let http = Arc::new(RecordingHttp::status(404, Value::Null));
+    let dispatcher = support::dispatcher(http);
+
+    let text = support::text_of(&call(
+        &dispatcher,
+        "penpot_get_file",
+        json!({"fileId": "file-1"}),
+    ));
+
+    assert!(text.contains("HTTP 404"), "{text}");
+    assert!(text.contains("(POST https://penpot.test/api/rpc/command/get-file)"), "{text}");
+    assert!(!text.contains("tok-123"), "{text}");
 }
 
 #[test]

@@ -26,7 +26,7 @@ fn get_projects_posts_to_the_main_rpc_endpoint_with_the_token() {
     assert!(!support::is_error(&result));
     let calls = http.calls();
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].url, "https://penpot.test/api/main/get-projects");
+    assert_eq!(calls[0].url, "https://penpot.test/api/rpc/command/get-projects");
     assert_eq!(calls[0].token, "tok-123");
     assert_eq!(calls[0].body, json!({"team-id": "team-1"}));
 }
@@ -40,7 +40,7 @@ fn get_file_maps_the_camel_case_argument_to_the_kebab_case_body() {
 
     assert!(!support::is_error(&result));
     let calls = http.calls();
-    assert_eq!(calls[0].url, "https://penpot.test/api/main/get-file");
+    assert_eq!(calls[0].url, "https://penpot.test/api/rpc/command/get-file");
     assert_eq!(calls[0].body, json!({"file-id": "file-1"}));
 }
 
@@ -59,7 +59,7 @@ fn get_project_files_maps_the_project_id() {
     let calls = http.calls();
     assert_eq!(
         calls[0].url,
-        "https://penpot.test/api/main/get-project-files"
+        "https://penpot.test/api/rpc/command/get-project-files"
     );
     assert_eq!(calls[0].body, json!({"project-id": "project-1"}));
 }
@@ -77,7 +77,7 @@ fn search_files_passes_the_optional_search_term() {
 
     assert!(!support::is_error(&result));
     let calls = http.calls();
-    assert_eq!(calls[0].url, "https://penpot.test/api/main/search-files");
+    assert_eq!(calls[0].url, "https://penpot.test/api/rpc/command/search-files");
     assert_eq!(
         calls[0].body,
         json!({"team-id": "team-1", "search-term": "landing"})

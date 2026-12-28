@@ -38,7 +38,7 @@ impl PenpotCommand {
         PenpotCommand::DeleteProject,
     ];
 
-    /// The Penpot RPC name (path segment below `/api/main/`).
+    /// The Penpot RPC name (path segment below `/api/rpc/command/`).
     pub fn rpc_name(self) -> &'static str {
         match self {
             PenpotCommand::GetFile => "get-file",

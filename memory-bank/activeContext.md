@@ -30,6 +30,14 @@ i.e. without a browser, a plugin or the Penpot MCP bridge.
   reading the file again — no speculative `add-obj` until the write path is
   proven.
 
+## Recent Decisions
+
+- 2026-12-28: the RPC path prefix defaults to `/api/rpc/command/` (the route the
+  official integration guide uses); `/api/main/` returned HTTP 404 on a real
+  instance, so it is only reachable through `PENPOTTER_PENPOT_PATH_PREFIX`.
+- 2026-12-28: upstream errors carry the requested URL `(POST <url>)` so a wrong
+  prefix or origin is diagnosable from the tool result.
+
 ## Next Actions
 
 1. Run the spike against a real Penpot instance (needs `PENPOTTER_PENPOT_TOKEN`

@@ -42,7 +42,7 @@ fn client(timeout_ms: u64) -> ReqwestTransport {
 
 fn request(addr: SocketAddr) -> PenpotRequest {
     PenpotRequest {
-        url: format!("http://{addr}/api/main/get-projects"),
+        url: format!("http://{addr}/api/rpc/command/get-projects"),
         token: "tok-abc".to_string(),
         body: json!({ "teamId": "team-1" }),
     }
@@ -71,7 +71,7 @@ fn a_successful_call_sends_the_token_header_and_decodes_the_body() {
         "missing token header: {raw}"
     );
     assert!(raw.contains("content-type: application/json"), "{raw}");
-    assert!(raw.contains("/api/main/get-projects"), "{raw}");
+    assert!(raw.contains("/api/rpc/command/get-projects"), "{raw}");
     assert!(raw.contains("\"teamid\":\"team-1\""), "{raw}");
 }
 
@@ -155,7 +155,7 @@ fn a_slow_answer_is_reported_as_a_timeout() {
 fn a_token_that_cannot_be_a_header_value_is_a_protocol_error() {
     let transport = client(1_000);
     let req = PenpotRequest {
-        url: "http://127.0.0.1:1/api/main/get-projects".to_string(),
+        url: "http://127.0.0.1:1/api/rpc/command/get-projects".to_string(),
         token: "bad\ntoken".to_string(),
         body: json!({}),
     };

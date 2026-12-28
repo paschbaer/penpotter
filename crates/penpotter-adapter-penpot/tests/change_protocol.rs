@@ -176,8 +176,8 @@ fn renaming_one_shape_is_sent_and_verified_by_reading_the_file_again() {
 
     assert_eq!(calls.load(Ordering::SeqCst), 3, "get, update, get");
     let sent = http.calls();
-    assert_eq!(sent[0].url, "https://penpot.test/api/main/get-file");
-    assert_eq!(sent[1].url, "https://penpot.test/api/main/update-file");
+    assert_eq!(sent[0].url, "https://penpot.test/api/rpc/command/get-file");
+    assert_eq!(sent[1].url, "https://penpot.test/api/rpc/command/update-file");
     assert_eq!(sent[1].body["id"], json!(FILE_ID));
     assert_eq!(sent[1].body["revn"], json!(12));
     assert_eq!(sent[1].body["vern"], json!(3));

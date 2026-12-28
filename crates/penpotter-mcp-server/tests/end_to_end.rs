@@ -186,7 +186,7 @@ fn the_binary_serves_the_catalog_and_proxies_a_penpot_call_over_stdio() {
     assert!(
         captured[0]
             .request_line
-            .starts_with("POST /api/main/get-teams "),
+            .starts_with("POST /api/rpc/command/get-teams "),
         "unexpected request line: {}",
         captured[0].request_line
     );

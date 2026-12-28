@@ -1,7 +1,7 @@
 //! penpotter-adapter-penpot — the Penpot REST API (v2.17) adapter.
 //!
 //! A mapping layer plus one concrete transport: each tool name maps onto one
-//! Penpot main-API RPC (`POST <base>/api/main/<rpc>` with a kebab-case body and
+//! Penpot main-API RPC (`POST <base>/api/rpc/command/<rpc>` with a kebab-case body and
 //! the `Authorization: Token <token>` header), and the response maps back onto
 //! an MCP tool result. The socket is opened only by [`ReqwestTransport`]; the
 //! [`PenpotHttp`] port keeps tests and the composition root free of it.
@@ -29,7 +29,10 @@ pub mod spike;
 pub mod transport;
 
 pub use body::NAME_MAX_CHARS;
-pub use config::{PenpotConfig, BASE_URL_ENV, DEFAULT_BASE_URL, TOKEN_ENV};
+pub use config::{
+    normalize_prefix, PenpotConfig, BASE_URL_ENV, DEFAULT_BASE_URL, DEFAULT_PATH_PREFIX,
+    LEGACY_PATH_PREFIX, PATH_PREFIX_ENV, TOKEN_ENV,
+};
 pub use dispatcher::PenpotDispatcher;
 pub use files::{FileRevision, PageSummary, ShapeRef};
 pub use reqwest_transport::{

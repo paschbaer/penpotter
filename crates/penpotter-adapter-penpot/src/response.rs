@@ -36,6 +36,18 @@ pub fn error_for_status(status: u16, body: &Value) -> PenpotterError {
     }
 }
 
+/// Adds the requested URL to an upstream error message so a misconfigured
+/// origin or path prefix is diagnosable (the URL never carries the token).
+pub fn with_url(mut error: PenpotterError, url: &str) -> PenpotterError {
+    if matches!(
+        error.code,
+        ErrorCode::UpstreamFailed | ErrorCode::UpstreamUnauthorized
+    ) {
+        error.message = format!("{} (POST {url})", error.message);
+    }
+    error
+}
+
 /// Projects a transport failure into the contract error space.
 pub fn from_transport_error(error: TransportError) -> PenpotterError {
     match error {

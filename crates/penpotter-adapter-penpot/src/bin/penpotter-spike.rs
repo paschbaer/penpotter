@@ -17,14 +17,22 @@ use penpotter_adapter_penpot::timeout_from_env;
 use penpotter_adapter_penpot::ReqwestTransport;
 
 fn usage() -> String {
-    "usage: penpotter-spike --file <file-id> [--rename <new-shape-name>]".to_string()
+    "usage: penpotter-spike --file <file-id> [--rename <new-shape-name>] | --probe".to_string()
 }
 
-fn parse_args(mut args: impl Iterator<Item = String>) -> Result<(String, Option<String>), String> {
+struct Args {
+    file_id: Option<String>,
+    rename_to: Option<String>,
+    probe: bool,
+}
+
+fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut file_id: Option<String> = None;
     let mut rename_to: Option<String> = None;
+    let mut probe = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--probe" => probe = true,
             "--file" => {
                 file_id = Some(args.next().ok_or_else(|| "--file needs a value".to_string())?);
             }
@@ -38,14 +46,17 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<(String, Option<
             other => return Err(format!("unknown argument: {other}\n{}", usage())),
         }
     }
+    if probe {
+        return Ok(Args { file_id, rename_to, probe });
+    }
     match file_id {
-        Some(id) => Ok((id, rename_to)),
-        None => Err(format!("missing --file\n{}", usage())),
+        Some(id) => Ok(Args { file_id: Some(id), rename_to, probe }),
+        None => Err(format!("missing --file (or --probe)\n{}", usage())),
     }
 }
 
 fn main() -> ExitCode {
-    let (file_id, rename_to) = match parse_args(std::env::args().skip(1)) {
+    let args = match parse_args(std::env::args().skip(1)) {
         Ok(parsed) => parsed,
         Err(message) => {
             eprintln!("{message}");
@@ -66,7 +77,12 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    match spike::run(&transport, &config, &file_id, rename_to.as_deref()) {
+    if args.probe {
+        println!("{}", spike::probe(&transport, &config));
+        return ExitCode::SUCCESS;
+    }
+    let file_id = args.file_id.unwrap_or_default();
+    match spike::run(&transport, &config, &file_id, args.rename_to.as_deref()) {
         Ok(report) => {
             println!("{report}");
             ExitCode::SUCCESS

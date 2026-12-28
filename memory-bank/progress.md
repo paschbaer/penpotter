@@ -23,6 +23,9 @@ a live instance outstanding.
       `update_file_body`, `new_session_id`), `spike.rs` (read → change → read
       back with a verdict), `penpotter-spike` binary, 14 new tests.
 
+- [x] Spike hardening: default RPC prefix `/api/rpc/command/`
+      (`PENPOTTER_PENPOT_PATH_PREFIX`), URL in upstream errors, `--probe`.
+
 ## In Progress
 
 - [ ] Live run of `penpotter-spike` against a Penpot instance.

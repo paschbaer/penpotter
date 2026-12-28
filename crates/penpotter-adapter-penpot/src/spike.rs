@@ -28,11 +28,14 @@ fn send(
     };
     let answered = http
         .post_json(&request)
-        .map_err(response::from_transport_error)?;
+        .map_err(|error| response::with_url(response::from_transport_error(error), &request.url))?;
     if (200..300).contains(&answered.status) {
         return Ok(answered.body);
     }
-    Err(response::error_for_status(answered.status, &answered.body))
+    Err(response::with_url(
+        response::error_for_status(answered.status, &answered.body),
+        &request.url,
+    ))
 }
 
 /// Reads one file (`get-file`).
@@ -156,4 +159,28 @@ fn judge(
             before.id, before_rev.revn, after_rev.revn
         ),
     }
+}
+
+/// Probes both RPC path prefixes with a harmless read command and reports the
+/// HTTP status of each, so a 404 reveals itself as a prefix mismatch.
+pub fn probe(http: &dyn PenpotHttp, config: &PenpotConfig) -> String {
+    let prefixes = [crate::config::DEFAULT_PATH_PREFIX, crate::config::LEGACY_PATH_PREFIX];
+    let mut lines = Vec::new();
+    for prefix in prefixes {
+        let candidate = config.clone().with_path_prefix(prefix);
+        let url = candidate.endpoint("get-teams");
+        let request = PenpotRequest {
+            url: url.clone(),
+            token: candidate.token().to_string(),
+            body: json!({}),
+        };
+        match http.post_json(&request) {
+            Ok(answered) => {
+                let body: String = answered.body.to_string().chars().take(120).collect();
+                lines.push(format!("probe {url} -> HTTP {} body={body}", answered.status));
+            }
+            Err(error) => lines.push(format!("probe {url} -> {error}")),
+        }
+    }
+    lines.join("\n")
 }

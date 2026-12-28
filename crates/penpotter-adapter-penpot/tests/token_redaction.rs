@@ -21,7 +21,7 @@ fn dispatcher(http: Arc<RecordingHttp>) -> PenpotDispatcher {
 #[test]
 fn the_debug_rendering_of_a_request_redacts_the_token() {
     let request = PenpotRequest {
-        url: "https://penpot.test/api/main/get-file".to_string(),
+        url: "https://penpot.test/api/rpc/command/get-file".to_string(),
         token: TOKEN.to_string(),
         body: json!({}),
     };

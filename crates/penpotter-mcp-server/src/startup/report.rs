@@ -44,9 +44,14 @@ pub fn env_contract() -> Value {
             "source": "penpotter-adapter-penpot config.rs (PenpotConfig::from_lookup)",
         },
         "PENPOTTER_PENPOT_BASE_URL": {
-            "role": "Penpot origin; RPC endpoints resolve to <base>/api/main/<rpc>",
+            "role": "Penpot origin; RPC endpoints resolve to <base>/api/rpc/command/<rpc>",
             "default": "https://design.penpot.app",
             "source": "penpotter-adapter-penpot config.rs (PenpotConfig::from_lookup)",
+        },
+        "PENPOTTER_PENPOT_PATH_PREFIX": {
+            "role": "RPC path prefix below the Penpot origin (default /api/rpc/command/)",
+            "default": "/api/rpc/command/",
+            "source": "penpotter-adapter-penpot config.rs (normalize_prefix)",
         },
         "PENPOTTER_PENPOT_TIMEOUT_MS": {
             "role": "Penpot HTTP request timeout in milliseconds",
