@@ -13,9 +13,11 @@
 use std::process::ExitCode;
 
 use penpotter_adapter_penpot::config::PenpotConfig;
+use penpotter_adapter_penpot::shapes;
 use penpotter_adapter_penpot::spike;
 use penpotter_adapter_penpot::timeout_from_env;
 use penpotter_adapter_penpot::ReqwestTransport;
+use serde_json::json;
 
 const USAGE: &str = "usage: penpotter-spike <command> [args]\n  \
      probe                     which RPC path prefix answers\n  \
@@ -26,7 +28,9 @@ const USAGE: &str = "usage: penpotter-spike <command> [args]\n  \
      shapes <file-id>          list addressable shapes\n  \
      read <file-id>            revision, pages and the shape a change would address\n  \
      rename <file-id> <name>   one mod-obj set(name) change plus read-back verification\n  \
-     create-rect <file-id>     one add-obj rectangle: create, read back, remove (scratch file)";
+     create-rect <file-id>     one add-obj rectangle: create, read back, remove (scratch file)\n  \
+     list-shapes <file-id>     the penpot_list_shapes projection of a file (read-only)\n  \
+     get-shape <file-id> <shape-id>  the penpot_get_shape projection of one shape";
 
 /// What the caller asked for.
 #[derive(Debug)]
@@ -38,6 +42,8 @@ enum Command {
     Shapes(String),
     Read(String),
     CreateRect(String),
+    ListShapes(String),
+    GetShape { file_id: String, shape_id: String },
     Rename { file_id: String, name: String },
 }
 
@@ -52,6 +58,12 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
         "shapes" => Ok(Command::Shapes(need(&mut rest, "shapes <file-id>")?)),
         "read" => Ok(Command::Read(need(&mut rest, "read <file-id>")?)),
         "create-rect" => Ok(Command::CreateRect(need(&mut rest, "create-rect <file-id>")?)),
+        "list-shapes" => Ok(Command::ListShapes(need(&mut rest, "list-shapes <file-id>")?)),
+        "get-shape" => {
+            let file_id = need(&mut rest, "get-shape <file-id> <shape-id>")?;
+            let shape_id = need(&mut rest, "get-shape <file-id> <shape-id>")?;
+            Ok(Command::GetShape { file_id, shape_id })
+        }
         "rename" => {
             let file_id = need(&mut rest, "rename <file-id> <name>")?;
             let name = need(&mut rest, "rename <file-id> <name>")?;
@@ -101,6 +113,15 @@ fn main() -> ExitCode {
         Command::Shapes(file_id) => spike::list_shapes(&transport, &config, file_id),
         Command::Read(file_id) => spike::run(&transport, &config, file_id, None),
         Command::CreateRect(file_id) => spike::create_rect(&transport, &config, file_id),
+        Command::ListShapes(file_id) => {
+            shapes_call(&transport, &config, "penpot_list_shapes", json!({ "fileId": file_id }))
+        }
+        Command::GetShape { file_id, shape_id } => shapes_call(
+            &transport,
+            &config,
+            "penpot_get_shape",
+            json!({ "fileId": file_id, "shapeId": shape_id }),
+        ),
         Command::Rename { file_id, name } => {
             spike::run(&transport, &config, file_id, Some(name.as_str()))
         }
@@ -115,6 +136,17 @@ fn main() -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+/// Runs one semantic shape tool through its adapter entry point and prints the
+/// payload — the smoke test of `shapes::call` against a real file.
+fn shapes_call(
+    transport: &ReqwestTransport,
+    config: &PenpotConfig,
+    name: &str,
+    args: serde_json::Value,
+) -> Result<String, penpotter_core::PenpotterError> {
+    shapes::call(transport, config, name, &args).map(|payload| payload.to_string())
 }
 
 #[cfg(test)]
@@ -140,6 +172,15 @@ mod tests {
         assert!(matches!(
             parse(&["create-rect", "f-1"]),
             Ok(Command::CreateRect(id)) if id == "f-1"
+        ));
+        assert!(matches!(
+            parse(&["list-shapes", "f-1"]),
+            Ok(Command::ListShapes(id)) if id == "f-1"
+        ));
+        assert!(matches!(
+            parse(&["get-shape", "f-1", "s-1"]),
+            Ok(Command::GetShape { file_id, shape_id })
+                if file_id == "f-1" && shape_id == "s-1"
         ));
         assert!(matches!(
             parse(&["rename", "f-1", "Spike Rectangle"]),

@@ -43,11 +43,14 @@ do not count as documentation.
   interacts with `selrect` and `transform` is unverified.
 - **Trigger point:** the first live run of the server (or a spike subcommand
   for the shape tools) and the implementation of the geometry tool.
-- **Action:** required — call the four tools against the scratch file
-  `e7772416-37f3-8062-8009-2ab389d33b24`; experiment with a box change there,
-  then build the geometry tool on what the read-back shows.
+- **Action:** required — the read tools are validated live (`penpotter-spike
+  list-shapes` / `get-shape` on the design file: compact projections, 2097
+  shapes → 50 returned); the write tools (`penpot_rename_shape`,
+  `penpot_create_rect`) still have offline coverage only and must run against
+  the scratch file `e7772416-37f3-8062-8009-2ab389d33b24`; then experiment with
+  a box change there and build the geometry tool on what the read-back shows.
 - **Origin:** P3 work of 2026-12-28.
-- **Status:** Open
+- **Status:** Open (writes and geometry)
 
 ## Handled Follow-Ups
 

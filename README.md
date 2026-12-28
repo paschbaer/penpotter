@@ -328,3 +328,9 @@ VERDICT: add-obj created the rectangle with the sent geometry, del-obj removed i
 The camelCase object map the adapter sends (`files::rect_object`) is stored and
 answered back unchanged; `del-obj` carries `type`, `id` and `page-id`.
 
+`penpotter-spike list-shapes <file-id>` and `get-shape <file-id> <shape-id>` run
+the read-only semantic tools (`penpot_list_shapes`, `penpot_get_shape`) through
+the same adapter entry point the MCP server uses — the smoke test that they
+answer compact projections on a real file (2097 shapes → 50 returned with the
+page list, one shape's placement and box) instead of the raw `get-file` answer.
+
