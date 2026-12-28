@@ -1,48 +1,33 @@
 # Active Context
 
-This file describes the current working state. Keep it concise and update it after substantial work.
-
 ## Current Focus
 
-P0 (repository baseline) is done. Implementation of the penpotter MCP server starts on
-`feature/001-penpotter-scaffold` (branched from `develop`, which branches from `main`).
+P1 scaffold of the penpotter MCP server is implemented on
+`feature/001-penpotter-scaffold` (guidance session
+`session-4825140c-7930-4c8a-baa2-c7da6439241a`).
 
 ## Current State
 
-- `main`: baseline commit (cleaned workspace, `penpotter-mcp-server` skeleton,
-  `tools/cargo-low.cmd`, `.gitignore`).
-- `develop`: integration branch, currently identical to `main`.
-- `feature/001-penpotter-scaffold`: active implementation branch.
-- `crates/penpotter-mcp-server`: empty skeleton (lib + placeholder binary), builds cleanly.
-
-## Recent Decisions
-
-- 2026-12-28: Target interface is the Penpot REST API v2.17 (option C1):
-  `design.penpot.app/api/main`, token auth via `Authorization: Token <token>`.
-- 2026-12-28: Crate split (plan A): `penpotter-mcp-server` (protocol/transports),
-  `penpotter-core` (domain, ports), `penpotter-adapter-penpot` (REST client).
-- 2026-12-28: Guidance leftovers deleted from the repository; the transport layer of
-  the former copy remains available in `D:\repos\Guidance\crates\guidance-mcp-server`
-  and is ported module by module on the feature branch.
-- 2026-12-28: `.forge/`, `.guidance/state/`, `.guidance/tmp/` and Python bytecode are
-  local runtime state and gitignored.
-
-## Open Questions
-
-- Do the Guidance workflow assets (`.guidance/`, `.agents/skills/`, `.claude/`, `.github/`)
-  stay in the repository? AGENTS.md references them; deletion was not decided.
-- AGENTS.md references `.github/prompts/code-review-checklist.prompt.md` and
-  `.github/prompts/fill-memory-bank.prompt.md`, but `.github/prompts/` is empty.
+- `crates/penpotter-core`: ports (ToolDispatcher, ToolCatalog, progress, error).
+- `crates/penpotter-mcp-server`: wire, stdio, streamable HTTP, legacy SSE,
+  startup env contract, frozen catalog (`penpotter_info`), stub dispatcher.
+- Tests: 71 across ports_contract, protocol_behavior, stdio_e2e,
+  http_transport, legacy_sse_lifecycle, startup_contract, structure, plus 34
+  in-module unit tests of the SSE primitives.
+- `.guidance/operations.json`: forge-specific test gates replaced by one `test`
+  operation (`cargo test --workspace --quiet --no-fail-fast`);
+  `capture-session-lessons` scope repointed to `penpotter-lessons`.
 
 ## Next Actions
 
-1. P1: port the transport-neutral modules (`wire`, `stdio`, `http`, `sse`,
-   `progress_stream`, `startup`) and replace the `guidance_api` boundary with own ports.
-2. P2: `penpotter-core` domain models and ports, `penpotter-adapter-penpot` for the
-   Penpot REST API.
-3. P3: tool catalog, schemas, tests.
-4. P4: README, remaining memory-bank documents.
+1. P2: add `crates/penpotter-adapter-penpot` (REST API v2.17 client, token
+   auth) implementing `ToolDispatcher`.
+2. Define the Penpot domain tool catalog (get-projects, get-file,
+   get-project-files, search-files) and regenerate the frozen fixture.
+3. Verify the `arch-gate` (GitNexus index) availability for this path.
 
-## Last Updated
+## Open Questions
 
-2026-12-28
+- `arch-gate` requires a GitNexus index for D:/repos/penpotter; not yet indexed.
+- `.guidance/policies.json`, `guidance.json` and `downstream-servers.json` are
+  instance-scoped — workspace edits are ignored (reported by start_workflow).

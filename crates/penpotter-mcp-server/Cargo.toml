@@ -1,6 +1,6 @@
 [package]
 name = "penpotter-mcp-server"
-description = "penpotter MCP server: MCP protocol layer and transports over the Penpot REST API"
+description = "penpotter MCP server: protocol layer, stdio + axum HTTP transports, composition root"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,8 +10,23 @@ publish = false
 name = "penpotter-mcp-server"
 path = "src/main.rs"
 
+[[bin]]
+name = "catalog-dump"
+path = "src/bin/catalog_dump.rs"
+
 [dependencies]
+penpotter-core = { path = "../penpotter-core" }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
+getrandom = { workspace = true }
+tokio = { workspace = true }
+axum = { workspace = true }
+tokio-stream = { workspace = true }
+
+[dev-dependencies]
+tower = { workspace = true }
+http-body-util = { workspace = true }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

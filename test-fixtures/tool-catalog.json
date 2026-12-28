@@ -1,0 +1,11 @@
+[
+  {
+    "name": "penpotter_info",
+    "description": "Return the penpotter server identity (name, version, transport).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  }
+]

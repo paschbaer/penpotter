@@ -1,0 +1,69 @@
+//! penpotter error contract: one typed error with a stable contract code that
+//! projects into an MCP tool-result frame (`isError: true`).
+
+use serde_json::{json, Value};
+
+/// Stable contract codes. The string form is the wire-facing identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorCode {
+    CatalogInvalid,
+    CatalogNotFound,
+    ToolNotFound,
+    InvalidArguments,
+    Internal,
+}
+
+impl ErrorCode {
+    /// The contract-level identifier exposed on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ErrorCode::CatalogInvalid => "contract.catalog_invalid",
+            ErrorCode::CatalogNotFound => "contract.catalog_not_found",
+            ErrorCode::ToolNotFound => "contract.unsupported_function",
+            ErrorCode::InvalidArguments => "contract.invalid_arguments",
+            ErrorCode::Internal => "internal.error",
+        }
+    }
+}
+
+/// The single error type crossing the port boundary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PenpotterError {
+    pub code: ErrorCode,
+    pub message: String,
+    pub retryable: bool,
+}
+
+impl PenpotterError {
+    pub fn new(code: ErrorCode, message: impl Into<String>, retryable: bool) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            retryable,
+        }
+    }
+
+    /// The contract-level identifier of this error.
+    pub fn code_str(&self) -> &'static str {
+        self.code.as_str()
+    }
+
+    /// Projects the error into an MCP tool-result frame.
+    pub fn to_tool_result(&self) -> Value {
+        json!({
+            "content": [{
+                "type": "text",
+                "text": format!("{}: {}", self.code_str(), self.message),
+            }],
+            "isError": true,
+        })
+    }
+}
+
+impl std::fmt::Display for PenpotterError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code_str(), self.message)
+    }
+}
+
+impl std::error::Error for PenpotterError {}

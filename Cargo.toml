@@ -1,7 +1,8 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/penpotter-mcp-server"
+    "crates/penpotter-core",
+    "crates/penpotter-mcp-server",
 ]
 
 [workspace.package]
@@ -26,3 +27,9 @@ indexmap = { version = "2", features = ["serde"] }
 sha2 = "0.10"
 getrandom = "0.2"
 rusqlite = { version = "0.32", features = ["bundled"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "signal"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
+tokio-stream = "0.1"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+tempfile = "3"

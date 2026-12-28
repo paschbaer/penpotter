@@ -1,7 +1,133 @@
-//! penpotter-mcp-server entry point.
+//! penpotter-mcp-server binary — composition root: MCP transports over the
+//! ToolDispatcher port with the frozen-catalog tool surface.
 //!
-//! Placeholder until the protocol layer is implemented on the feature branch.
+//! Entry selection:\n//! - stdio (default) — the transcript-loop transport,
+//! - streamable HTTP — via `--http` / `--transport http` or
+//!   `PENPOTTER_TRANSPORT=http`,
+//! - `--print-startup-report` — emits the startup report JSON (field-for-field
+//!   comparable against the pinned fixture).
+
+use std::io::Write;
+use std::sync::Arc;
+use std::time::Duration;
+
+use penpotter_core::ToolDispatcher;
+use penpotter_mcp_server::http::{self, HttpState};
+use penpotter_mcp_server::registration::{self, ToolRegistry};
+use penpotter_mcp_server::sse::audit::StderrAudit;
+use penpotter_mcp_server::sse::dispatch::WireDispatch;
+use penpotter_mcp_server::sse::session::Limits;
+use penpotter_mcp_server::sse::SseState;
+use penpotter_mcp_server::startup::{self, StartupConfig, Transport};
+use penpotter_mcp_server::stdio;
+use penpotter_mcp_server::stub::StubDispatcher;
+use serde_json::Value;
+
+fn fatal(msg: &str) -> ! {
+    let _ = writeln!(std::io::stderr(), "fatal: {msg}");
+    std::process::exit(1);
+}
+
+fn build_registry(catalog_path: Option<&str>) -> ToolRegistry {
+    match catalog_path {
+        Some(p) => match registration::from_catalog_path(std::path::Path::new(p)) {
+            Ok(r) => r,
+            Err(e) => fatal(&format!("tool catalog: {e}")),
+        },
+        None => registration::embedded(),
+    }
+}
 
 fn main() {
-    println!("penpotter-mcp-server {}", env!("CARGO_PKG_VERSION"));
+    let mut args = std::env::args().skip(1);
+    let mut catalog_path: Option<String> = None;
+    let mut flag_http = false;
+    let mut print_report = false;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--http" => flag_http = true,
+            "--print-startup-report" => print_report = true,
+            "--transport" => {
+                if args.next().as_deref() == Some("http") {
+                    flag_http = true;
+                }
+            }
+            other if !other.starts_with('-') && catalog_path.is_none() => {
+                catalog_path = Some(other.to_string());
+            }
+            _ => {}
+        }
+    }
+    let wants_http = flag_http || std::env::var("PENPOTTER_TRANSPORT").as_deref() == Ok("http");
+
+    if print_report {
+        run_print_startup_report();
+    }
+    if wants_http {
+        run_http(catalog_path.as_deref());
+    }
+    run_stdio(catalog_path.as_deref());
+}
+
+fn run_print_startup_report() {
+    let cfg = match StartupConfig::from_env(Transport::Http) {
+        Ok(c) => c,
+        Err(e) => fatal(&e),
+    };
+    let health = startup::health_payload();
+    let report = startup::startup_report(&cfg, &health);
+    println!("{report}");
+    std::process::exit(0);
+}
+
+fn run_http(catalog_path: Option<&str>) {
+    let cfg = match StartupConfig::from_env(Transport::Http) {
+        Ok(c) => c,
+        Err(e) => fatal(&e),
+    };
+    let registry = build_registry(catalog_path);
+    let tools: Value = registry.tools_list_value();
+    let dispatcher: Arc<dyn ToolDispatcher> = Arc::new(StubDispatcher::new("http"));
+    let limits = match Limits::new(
+        cfg.sse_max_sessions,
+        Duration::from_millis(cfg.sse_session_idle_ms),
+        Duration::from_millis(cfg.sse_session_max_lifetime_ms),
+    ) {
+        Ok(limits) => limits,
+        Err(error) => fatal(&error.to_string()),
+    };
+    let sse = Arc::new(SseState::new(
+        limits,
+        Arc::new(StderrAudit),
+        Arc::new(WireDispatch::new(
+            Arc::clone(&dispatcher),
+            tools.clone(),
+        )),
+        cfg.sse_keep_alive_ms,
+        cfg.auth_token.clone(),
+    ));
+    let state = Arc::new(HttpState {
+        dispatcher,
+        sse,
+        tools,
+        auth_token: cfg.auth_token.clone(),
+        sse_keep_alive_ms: cfg.sse_keep_alive_ms,
+        port: cfg.port,
+        bind_host: cfg.bind_host.clone(),
+    });
+    let rt = match tokio::runtime::Runtime::new() {
+        Ok(rt) => rt,
+        Err(e) => fatal(&format!("runtime: {e}")),
+    };
+    if let Err(e) = rt.block_on(http::serve(&cfg, state)) {
+        fatal(&e);
+    }
+    std::process::exit(0);
+}
+
+fn run_stdio(catalog_path: Option<&str>) {
+    let registry = build_registry(catalog_path);
+    let tools = registry.tools_list_value();
+    let dispatcher: Arc<dyn ToolDispatcher> = Arc::new(StubDispatcher::new("stdio"));
+    stdio::run(&dispatcher, &tools);
 }

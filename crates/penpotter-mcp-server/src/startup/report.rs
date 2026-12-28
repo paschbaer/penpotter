@@ -1,0 +1,84 @@
+//! Reporting half of the startup module: the env-contract inventory and the
+//! startup report (split out so both files stay well below the LOC budget).
+
+use super::*;
+
+/// The env-contract inventory (name, role, default, source) — must stay
+/// identical to the pinned fixture's `env` table (asserted by the startup
+/// contract test).
+pub fn env_contract() -> Value {
+    json!({
+        "PORT": {
+            "role": "http listen port",
+            "default": 3003,
+            "source": "startup.rs (PORT, unparsable/empty/0 -> 3003)",
+        },
+        "PENPOTTER_BIND_HOST": {
+            "role": "bind host override (operator opt-in for containers)",
+            "default": "127.0.0.1",
+            "source": "startup.rs (assert_loopback fail-closed unless explicitly set)",
+        },
+        "PENPOTTER_WORKSPACE_ROOT": {
+            "role": "workspace root",
+            "default": "process.cwd()",
+            "source": "startup.rs (StartupConfig::from_env)",
+        },
+        "PENPOTTER_AUTH_TOKEN": {
+            "role": "bearer token; when set, /mcp requires Authorization: Bearer <token>",
+            "default": null,
+            "source": "http/auth.rs (timing-safe digest compare)",
+        },
+        "PENPOTTER_TRANSPORT": {
+            "role": "transport selection; 'http' selects the streamable-HTTP transport",
+            "default": "stdio",
+            "source": "main.rs (wants_http)",
+        },
+        "PENPOTTER_SSE_KEEP_ALIVE_MS": {
+            "role": "SSE keepalive interval during silence",
+            "default": 15000,
+            "source": "startup.rs (positive number wins, otherwise default)",
+        },
+        "PENPOTTER_SSE_MAX_SESSIONS": {
+            "role": "maximum concurrent legacy SSE sessions",
+            "default": 32,
+            "source": "startup.rs (positive number wins, otherwise default)",
+        },
+        "PENPOTTER_SSE_SESSION_IDLE_MS": {
+            "role": "legacy SSE session idle timeout in milliseconds",
+            "default": 900000,
+            "source": "startup.rs (positive number wins, otherwise default)",
+        },
+        "PENPOTTER_SSE_SESSION_MAX_LIFETIME_MS": {
+            "role": "legacy SSE session absolute lifetime in milliseconds",
+            "default": 28800000,
+            "source": "startup.rs (positive number wins, otherwise default)",
+        },
+        "KEEP_ALIVE_TIMEOUT_MS": {
+            "role": "HTTP server keepAliveTimeout (headersTimeout = +5000)",
+            "default": 65000,
+            "source": "startup.rs (number wins, otherwise default)",
+        },
+    })
+}
+
+/// The startup report: transport, endpoints, bind, keep-alive, ready line,
+/// health payload and the env inventory.
+pub fn startup_report(cfg: &StartupConfig, health: &Value) -> Value {
+    json!({
+        "transport": "http",
+        "endpoints": { "mcp": "/mcp", "health": "/health" },
+        "bind": {
+            "host": cfg.bind_host,
+            "port": cfg.port,
+            "loopbackAssert": cfg.loopback_asserted,
+        },
+        "keepAlive": {
+            "sseKeepAliveMs": cfg.sse_keep_alive_ms,
+            "serverKeepAliveTimeoutMs": cfg.keep_alive_timeout_ms,
+            "headersTimeoutMs": cfg.headers_timeout_ms,
+        },
+        "startup": { "readyLine": cfg.ready_line() },
+        "health": health,
+        "env": env_contract(),
+    })
+}
