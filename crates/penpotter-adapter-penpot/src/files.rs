@@ -200,6 +200,34 @@ pub fn find_shape(file: &Value, shape_id: &str) -> Option<ShapeRef> {
     None
 }
 
+/// A `mod-obj` change: one `set` operation on one attribute of one shape./// Attribute inventory of the first shape of each requested type: which keys
+/// a shape of that type carries, with their JSON types. Used to learn the
+/// object schema an `add-obj` change has to supply, without dumping shapes.
+pub fn shape_keys_lines(file: &Value, kinds: &[&str]) -> Vec<String> {
+    let mut lines = Vec::new();
+    let Ok(entries) = page_entries(file) else {
+        return lines;
+    };
+    for kind in kinds {
+        let found = entries.iter().find_map(|(page_id, page)| {
+            object_entries(page)
+                .into_iter()
+                .find(|(id, shape)| {
+                    id != page_id && shape.get("type").and_then(Value::as_str) == Some(*kind)
+                })
+                .map(|(id, shape)| (page_id.clone(), id, shape))
+        });
+        match found {
+            Some((page_id, id, shape)) => lines.push(format!(
+                "  {kind} {id} on page {page_id}: {}",
+                keys_line(shape, 80)
+            )),
+            None => lines.push(format!("  {kind}: no such shape in this file")),
+        }
+    }
+    lines
+}
+
 /// A `mod-obj` change: one `set` operation on one attribute of one shape.
 /// Idempotent by construction (set a value, never increment), minimal in scope
 /// (a single attribute).
@@ -209,6 +237,19 @@ pub fn mod_obj_set(page_id: &str, shape_id: &str, attr: &str, val: Value) -> Val
         "id": shape_id,
         "page-id": page_id,
         "operations": [{ "type": "set", "attr": attr, "val": val }],
+    })
+}
+
+/// An `add-obj` change: create one object on a page inside a frame. The
+/// object map carries the complete new shape, including its own `id`,
+/// `frame-id` and `parent-id`.
+pub fn add_obj(id: &str, page_id: &str, frame_id: &str, obj: Value) -> Value {
+    json!({
+        "type": "add-obj",
+        "id": id,
+        "page-id": page_id,
+        "frame-id": frame_id,
+        "obj": obj,
     })
 }
 
@@ -229,8 +270,8 @@ pub fn update_file_body(
     })
 }
 
-/// Mints a random session id (UUID v4, lowercase hyphenated) for `update-file`.
-pub fn new_session_id() -> Result<String, PenpotterError> {
+/// Mints a random identifier (UUID v4, lowercase hyphenated).
+pub fn new_uuid() -> Result<String, PenpotterError> {
     let mut bytes = [0u8; 16];
     getrandom::getrandom(&mut bytes)
         .map_err(|e| PenpotterError::new(ErrorCode::Internal, format!("entropy: {e}"), false))?;
@@ -245,6 +286,11 @@ pub fn new_session_id() -> Result<String, PenpotterError> {
         &hex[16..20],
         &hex[20..32]
     ))
+}
+
+/// Mints a random session id for `update-file` (a session id is a UUID v4).
+pub fn new_session_id() -> Result<String, PenpotterError> {
+    new_uuid()
 }
 
 /// Typed key inventory of a JSON object, e.g.

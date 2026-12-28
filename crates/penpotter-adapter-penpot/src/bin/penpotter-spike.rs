@@ -20,7 +20,8 @@ use penpotter_adapter_penpot::ReqwestTransport;
 const USAGE: &str = "usage: penpotter-spike <command> [args]\n  \
      probe                     which RPC path prefix answers\n  \
      probe-rpcs                empty bodies: which parameters Penpot names as missing\n  \
-     probe-shapes              candidate bodies with random UUIDs (validation only)\n  \
+     probe-shapes [file-id]    candidate RPC bodies with random UUIDs (validation only);
+                               with a file id also candidate add-obj changes\n  \
      inspect <file-id>         structure inventory of a get-file answer\n  \
      shapes <file-id>          list addressable shapes\n  \
      read <file-id>            revision, pages and the shape a change would address\n  \
@@ -31,7 +32,7 @@ const USAGE: &str = "usage: penpotter-spike <command> [args]\n  \
 enum Command {
     Probe,
     ProbeRpcs,
-    ProbeShapes,
+    ProbeShapes(Option<String>),
     Inspect(String),
     Shapes(String),
     Read(String),
@@ -44,7 +45,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
     match command.as_str() {
         "probe" => Ok(Command::Probe),
         "probe-rpcs" => Ok(Command::ProbeRpcs),
-        "probe-shapes" => Ok(Command::ProbeShapes),
+        "probe-shapes" => Ok(Command::ProbeShapes(rest.next())),
         "inspect" => Ok(Command::Inspect(need(&mut rest, "inspect <file-id>")?)),
         "shapes" => Ok(Command::Shapes(need(&mut rest, "shapes <file-id>")?)),
         "read" => Ok(Command::Read(need(&mut rest, "read <file-id>")?)),
@@ -89,7 +90,10 @@ fn main() -> ExitCode {
     let report = match &command {
         Command::Probe => Ok(spike::probe(&transport, &config)),
         Command::ProbeRpcs => Ok(spike::probe_rpcs(&transport, &config)),
-        Command::ProbeShapes => Ok(spike::probe_shapes(&transport, &config)),
+        Command::ProbeShapes(file_id) => match file_id.as_deref() {
+            Some(file_id) => spike::probe_add_obj(&transport, &config, file_id),
+            None => Ok(spike::probe_shapes(&transport, &config)),
+        },
         Command::Inspect(file_id) => spike::inspect_file(&transport, &config, file_id),
         Command::Shapes(file_id) => spike::list_shapes(&transport, &config, file_id),
         Command::Read(file_id) => spike::run(&transport, &config, file_id, None),
@@ -121,7 +125,11 @@ mod tests {
     fn each_subcommand_maps_onto_its_command() {
         assert!(matches!(parse(&["probe"]), Ok(Command::Probe)));
         assert!(matches!(parse(&["probe-rpcs"]), Ok(Command::ProbeRpcs)));
-        assert!(matches!(parse(&["probe-shapes"]), Ok(Command::ProbeShapes)));
+        assert!(matches!(parse(&["probe-shapes"]), Ok(Command::ProbeShapes(None))));
+        assert!(matches!(
+            parse(&["probe-shapes", "f-1"]),
+            Ok(Command::ProbeShapes(Some(id))) if id == "f-1"
+        ));
         assert!(matches!(parse(&["inspect", "f-1"]), Ok(Command::Inspect(id)) if id == "f-1"));
         assert!(matches!(parse(&["shapes", "f-1"]), Ok(Command::Shapes(id)) if id == "f-1"));
         assert!(matches!(parse(&["read", "f-1"]), Ok(Command::Read(id)) if id == "f-1"));

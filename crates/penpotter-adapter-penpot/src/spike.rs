@@ -20,12 +20,14 @@ use crate::response;
 use crate::rpc::PenpotCommand;
 use crate::transport::{PenpotHttp, PenpotRequest};
 
-fn send(
+/// Sends one RPC and returns status plus body without judging the status —
+/// probes print Penpot's rejection text verbatim.
+fn send_raw(
     http: &dyn PenpotHttp,
     config: &PenpotConfig,
     rpc: &str,
     body: Value,
-) -> Result<Value, PenpotterError> {
+) -> Result<(u16, Value), PenpotterError> {
     let request = PenpotRequest {
         url: config.endpoint(rpc),
         token: config.token().to_string(),
@@ -34,12 +36,23 @@ fn send(
     let answered = http
         .post_json(&request)
         .map_err(|error| response::with_url(response::from_transport_error(error), &request.url))?;
-    if (200..300).contains(&answered.status) {
-        return Ok(answered.body);
+    Ok((answered.status, answered.body))
+}
+
+fn send(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    rpc: &str,
+    body: Value,
+) -> Result<Value, PenpotterError> {
+    let url = config.endpoint(rpc);
+    let (status, body) = send_raw(http, config, rpc, body)?;
+    if (200..300).contains(&status) {
+        return Ok(body);
     }
     Err(response::with_url(
-        response::error_for_status(answered.status, &answered.body),
-        &request.url,
+        response::error_for_status(status, &body),
+        &url,
     ))
 }
 
@@ -325,6 +338,113 @@ pub fn probe_shapes(http: &dyn PenpotHttp, config: &PenpotConfig) -> String {
     lines.join("\n")
 }
 
+/// Candidate `add-obj` changes, from the smallest object map upwards. Every
+/// identifier is a fresh random UUID — the page id included — so a candidate
+/// reveals the object schema without naming anything real.
+///
+/// Warning: a page id that does not exist is no safety net. Against a live
+/// instance (2026-12) the complete candidate answered HTTP 200 and bumped the
+/// file revision, without leaving a visible shape behind. Only point this at
+/// a scratch file.
+fn add_obj_candidates() -> Result<Vec<(&'static str, Value)>, PenpotterError> {
+    let page_id = files::new_uuid()?;
+    let frame_id = files::new_uuid()?;
+    let id = files::new_uuid()?;
+    let selrect = json!({
+        "x": 0, "y": 0, "width": 10, "height": 10,
+        "x1": 0, "y1": 0, "x2": 10, "y2": 10
+    });
+    let points = json!([
+        { "x": 0, "y": 0 }, { "x": 10, "y": 0 },
+        { "x": 10, "y": 10 }, { "x": 0, "y": 10 }
+    ]);
+    let transform = json!({ "a": 1, "b": 0, "c": 0, "d": 1, "e": 0, "f": 0 });
+    let mut out: Vec<(&'static str, Value)> = Vec::new();
+    out.push((
+        "minimal obj",
+        files::add_obj(
+            &id,
+            &page_id,
+            &frame_id,
+            json!({ "id": id, "type": "rect", "name": "penpotter probe" }),
+        ),
+    ));
+    out.push((
+        "kebab keys, box only",
+        files::add_obj(
+            &id,
+            &page_id,
+            &frame_id,
+            json!({
+                "id": id, "type": "rect", "name": "penpotter probe",
+                "frame-id": frame_id, "parent-id": frame_id,
+                "x": 0, "y": 0, "width": 10, "height": 10,
+            }),
+        ),
+    ));
+    out.push((
+        "kebab keys, full geometry",
+        files::add_obj(
+            &id,
+            &page_id,
+            &frame_id,
+            json!({
+                "id": id, "type": "rect", "name": "penpotter probe",
+                "frame-id": frame_id, "parent-id": frame_id,
+                "x": 0, "y": 0, "width": 10, "height": 10, "rotation": 0,
+                "selrect": selrect, "points": points,
+                "transform": transform, "transform-inverse": transform,
+            }),
+        ),
+    ));
+    out.push((
+        "camel keys, full geometry",
+        files::add_obj(
+            &id,
+            &page_id,
+            &frame_id,
+            json!({
+                "id": id, "type": "rect", "name": "penpotter probe",
+                "frameId": frame_id, "parentId": frame_id,
+                "x": 0, "y": 0, "width": 10, "height": 10, "rotation": 0,
+                "selrect": selrect, "points": points,
+                "transform": transform, "transformInverse": transform,
+            }),
+        ),
+    ));
+    Ok(out)
+}
+
+/// Sends candidate `add-obj` changes to `update-file` and prints Penpot's
+/// answer to each, so the change schema is learned from the instance instead
+/// of guessed. The revision is the file's own. Use a scratch file only: an
+/// accepted candidate bumps that file's revision (see `add_obj_candidates`).
+pub fn probe_add_obj(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    file_id: &str,
+) -> Result<String, PenpotterError> {
+    let file = get_file(http, config, file_id)?;
+    let revision = files::parse_revision(&file)?;
+    let mut lines = vec![format!(
+        "add-obj probe on file {} revn={} vern={}",
+        revision.id, revision.revn, revision.vern
+    )];
+    for (label, change) in add_obj_candidates()? {
+        let session_id = files::new_session_id()?;
+        let body =
+            files::update_file_body(file_id, &session_id, revision.revn, revision.vern, &[change]);
+        match send_raw(http, config, "update-file", body) {
+            Ok((status, answer)) => {
+                let text: String = answer.to_string().chars().take(400).collect();
+                lines.push(format!("{label} -> HTTP {status} {text}"));
+            }
+            Err(error) => lines.push(format!("{label} -> {}", error.text())),
+        }
+    }
+    Ok(lines.join("\n"))
+}
+
 /// Prints the structure inventory of one `get-file` answer: key names and
 /// types of `top-level` and `data`, plus the first entry of every collection.
 /// Used to learn a deployment's answer shape without guessing.
@@ -336,6 +456,8 @@ pub fn inspect_file(
     let file = get_file(http, config, file_id)?;
     let mut lines = vec![format!("file {file_id}")];
     lines.extend(files::inspect_lines(&file));
+    lines.push("shape keys:".to_string());
+    lines.extend(files::shape_keys_lines(&file, &["frame", "rect"]));
     Ok(lines.join("
 "))
 }

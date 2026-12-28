@@ -207,7 +207,13 @@ PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe-shapes
 
 `--probe-shapes` sends identifiers that do not exist, so no call can find or
 modify anything; a line marked `BODY-SHAPE MISMATCH` means the adapter's key set
-still differs from what the instance validates.
+still differs from what the instance validates. Every RPC body the adapter
+builds passed that validation on design.penpot.app (2026-12-28).
+
+`--probe-shapes <file-id>` additionally sends candidate `add-obj` changes to
+`update-file` for that file and prints Penpot's answer to each. **Point it at a
+scratch file only:** an accepted candidate bumps the file's revision (see the
+`add-obj` section below).
 
 A `get-file` answer carries the pages either as `data.pages-index` (object keyed
 by page id) or as `data.pages` (array of page objects); `objects` may be a map
@@ -249,15 +255,37 @@ instance: whether Penpot accepts the `mod-obj`/`set` shape as sent, and whether
   `application/transit+json`; **transit is the default**. The transport now
   sends `Accept: application/json`, otherwise Penpot answers Transit-encoded
   bodies (`["^ ","~:type",...]`) that this adapter does not decode.
-- **Parameter names are RPC-specific:** `get-file` takes `id` (confirmed live;
-  the schema rejects `file-id`), `rename-file` takes `id` + `name` (API docs),
-  `get-projects` takes `team-id` (backend schema). `duplicate-file`,
-  `delete-file`, `get-project-files`, `rename-project` and `delete-project`
-  still send the kebab-case keys and are **unverified**.
-  `penpotter-spike probe-rpcs` sends an empty body to every RPC and prints
-  Penpot's `params-validation` message, which names the required parameters —
-  run it to settle the remaining keys.
+- **Parameter names are RPC-specific, and all settled live:** `get-file`,
+  `rename-file`, `delete-file`, `duplicate-file` and `delete-project` take `id`,
+  `get-project-files` and `rename-project` take `project-id`, `create-file`
+  takes `project-id` + `name`, `get-projects`/`search-files`/`create-project`
+  take `team-id`. `penpotter-spike probe-rpcs` sends an empty body to every RPC
+  and prints Penpot's `params-validation` message, which names the required
+  parameters; `probe-shapes` then confirms the adapter's own key sets.
 
 ```bash
 PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe-rpcs
 ```
+
+### `add-obj` (new shapes) — what the live instance validated
+
+- `update-file` validates `changes` before it touches the file, so an
+  incomplete change answers `params-validation` and names the offending key:
+  - a minimal `obj` (no geometry) → `invalid params for update-file (obj)`,
+    `:in [:changes 0 :obj :x]`, schema `:app.common.schema/number`, so `x`, `y`,
+    `width` and `height` are required;
+  - with `x`/`y`/`width`/`height` only → `:in [:changes 0 :obj :selrect]`,
+    schema `:map {:title "RectAttrs"} [:x …]`, so `selrect` is required too.
+- A complete candidate is accepted (HTTP 200):
+  `{"type":"add-obj","id":<shape>,"page-id":<page>,"frame-id":<frame>,"obj":{…}}`
+  where `obj` carries `id`, `type`, `name`, `frame-id`, `parent-id`, `x`, `y`,
+  `width`, `height`, `rotation`, `selrect` (`x`,`y`,`width`,`height`,`x1`,`y1`,
+  `x2`,`y2`), `points` (the four corner points), `transform` and
+  `transform-inverse` (`a`,`b`,`c`,`d`,`e`,`f`).
+- `get-file` answers shapes in **camelCase** (`frameId`, `parentId`, `pageId`,
+  `transformInverse`, `constraintsH`/`constraintsV`); the request decoder
+  accepts both spellings, so the kebab-case change body is safe.
+- **A page id that does not exist is no safety net.** Penpot answered HTTP 200
+  to the complete candidate and bumped the file's revision, without leaving a
+  visible shape. `--probe-shapes <file-id>` belongs on a scratch file.
+
