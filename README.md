@@ -40,6 +40,10 @@ constructed.
 | `penpot_rename_file` | `rename-file` | `fileId`, `name` (required) |
 | `penpot_duplicate_file` | `duplicate-file` | `fileId` (required) |
 | `penpot_delete_file` | `delete-file` | `fileId` (required) |
+| `penpot_list_shapes` | `get-file` (projection) | `fileId` (required), `pageId`, `type`, `nameContains`, `limit` (optional) |
+| `penpot_get_shape` | `get-file` (projection) | `fileId`, `shapeId` (required) |
+| `penpot_rename_shape` | `get-file` → `update-file` (`mod-obj`) → `get-file` | `fileId`, `shapeId`, `name` (required) |
+| `penpot_create_rect` | `get-file` → `update-file` (`add-obj`) → `get-file` | `fileId`, `name`, `x`, `y`, `width`, `height` (required), `pageId`, `frameId` (optional) |
 
 Each Penpot tool posts to `<base>/api/rpc/command/<rpc>` with a kebab-case JSON body
 (`team-id`, `file-id`, `project-id`, `search-term`, `is-shared`) and the
@@ -49,6 +53,18 @@ Each Penpot tool posts to `<base>/api/rpc/command/<rpc>` with a kebab-case JSON 
 `penpot_create_*` / `penpot_rename_*` / `penpot_duplicate_*` /
 `penpot_delete_*` tools mutate Penpot state; the remaining tools are reads. A
 successful answer is returned verbatim as JSON text.
+
+The four shape tools are *composite*: they read the file (`get-file`), project a
+bounded result and never return the raw file — a design file carries thousands
+of shapes. `penpot_list_shapes` answers `{fileId, revn, pages, totalShapes,
+matched, returned, truncated, shapes:[{id,type,name,pageId}]}` and
+`penpot_get_shape` answers one shape's identity, placement, box and `selrect`.
+A write sends one `update-file` change against the revision just read and then
+reads the file back: `penpot_rename_shape` answers `{…, name, observedName,
+verified, revnBefore, revnAfter}`, `penpot_create_rect` puts the rectangle into
+the given page and frame (default: the first page and its root frame, the nil
+UUID) and answers `{…, shapeId, pageId, frameId, verified, revnBefore,
+revnAfter}`.
 
 Errors map onto contract codes: `upstream.unauthorized` (401/403),
 `upstream.error` (other non-2xx, non-JSON success bodies, oversized or
@@ -62,7 +78,7 @@ The frozen catalog lives in `test-fixtures/tool-catalog.json` and is the same
 file the server embeds at compile time (`registration::CATALOG_JSON`), so the
 served `tools/list` projection *is* the published fixture. Tests assert the
 served projection equals the fixture, that the catalog names equal
-`PenpotCommand::ALL` plus `penpotter_info`, and that each advertised
+`PenpotCommand::ALL` plus `penpotter_info` and the four shape tools, and that each advertised
 `inputSchema` matches what the argument mapper accepts (properties, required
 keys, `name` limits).
 

@@ -2,9 +2,11 @@
 
 ## Overall Status
 
-**Phase:** P3 spike — the change protocol is proven live end to end: `mod-obj`
-(rename) and `add-obj`/`del-obj` (create and remove a rectangle), each verified
-by read-back on a scratch file. Next: the semantic MCP tool layer.
+**Phase:** P3 change protocol — `mod-obj` and `add-obj`/`del-obj` are proven
+live end to end, and the first semantic shape tools
+(`penpot_list_shapes`, `penpot_get_shape`, `penpot_rename_shape`,
+`penpot_create_rect`) are implemented and tested offline. Next: their live
+validation and the geometry tool.
 
 ## Completed
 
@@ -44,12 +46,20 @@ by read-back on a scratch file. Next: the semantic MCP tool layer.
       reads back that it is gone (revn 68 → 70, repeated 70 → 72).
       `files::rect_object`, `files::del_obj`, `files::root_frame_id`,
       `files::first_page_with_root`, `spike::create_rect`, 7 tests.
+- [x] Semantic shape tools: `shapes.rs` (`penpot_list_shapes`,
+      `penpot_get_shape`, `penpot_rename_shape`, `penpot_create_rect`) with
+      compact projections and read-back verification, `args.rs` (shared
+      argument validation, `body.rs` refactored onto it), `change.rs` (the
+      `get-file`/`update-file` session moved out of the spike), 4 new catalog
+      entries (17 tools), 8 tests in `tests/shape_tools.rs`.
 
 ## In Progress
 
-- [ ] Semantic tool layer (`penpot_list_shapes`, `penpot_get_shape`,
-      `penpot_rename_shape`, geometry, `penpot_create_rect`) with compact
-      outputs.
+- [ ] Geometry tool (`x`/`y`/`width`/`height` via `mod-obj` set): the
+      `selrect`/`transform` semantics of a box change are not yet verified
+      live.
+- [ ] Live validation of the semantic shape tools (fake-transport coverage
+      only so far).
 
 ## Planned
 
@@ -77,8 +87,9 @@ by read-back on a scratch file. Next: the semantic MCP tool layer.
 
 ### Milestone 3: Change protocol (P3)
 
-**Status:** In progress — 195 tests green, clippy clean; `mod-obj` and
-`add-obj`/`del-obj` proven live end to end on the scratch file.
+**Status:** In progress — 203 tests green, clippy clean; `mod-obj` and
+`add-obj`/`del-obj` proven live end to end on the scratch file; the semantic
+shape tools are implemented and tested offline.
 
 ## Change Log
 
@@ -104,3 +115,7 @@ by read-back on a scratch file. Next: the semantic MCP tool layer.
   (`create-rect`): the rectangle is created, read back with the sent geometry,
   listed by the root frame, and removed again by `del-obj`; the second run
   (revn 70 → 72) confirmed the round trip. Tests: 195 green, clippy clean.
+- 2026-12-28: semantic shape tools (`penpot_list_shapes`, `penpot_get_shape`,
+  `penpot_rename_shape`, `penpot_create_rect`) with compact projections,
+  shared argument validation, 4 new catalog entries. Tests: 203 green, clippy
+  clean.

@@ -34,6 +34,21 @@ do not count as documentation.
 - **Origin:** live run of 2026-12-28.
 - **Status:** Open (item 1)
 
+### F-P5-1 (medium) — the semantic shape tools have no live coverage
+- **Finding:** `penpot_list_shapes`, `penpot_get_shape`, `penpot_rename_shape`
+  and `penpot_create_rect` stand on the live-proven `get-file`, `mod-obj` and
+  `add-obj`/`del-obj` changes, but only the fake transport exercised the tools
+  themselves — no MCP tool call ran against Penpot. The geometry tool
+  (`x`/`y`/`width`/`height`) is not built: how a `mod-obj` `set` on the box
+  interacts with `selrect` and `transform` is unverified.
+- **Trigger point:** the first live run of the server (or a spike subcommand
+  for the shape tools) and the implementation of the geometry tool.
+- **Action:** required — call the four tools against the scratch file
+  `e7772416-37f3-8062-8009-2ab389d33b24`; experiment with a box change there,
+  then build the geometry tool on what the read-back shows.
+- **Origin:** P3 work of 2026-12-28.
+- **Status:** Open
+
 ## Handled Follow-Ups
 
 | ID | Finding | Resolution |
