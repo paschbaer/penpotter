@@ -213,5 +213,129 @@
       "required": ["projectId"],
       "additionalProperties": false
     }
+  },
+  {
+    "name": "penpot_list_shapes",
+    "description": "List the shapes of one Penpot file through a compact projection (page, type and name filter, bounded).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "description": "Penpot file id."
+        },
+        "pageId": {
+          "type": "string",
+          "description": "Optional: only shapes of this page."
+        },
+        "type": {
+          "type": "string",
+          "description": "Optional: only shapes of this type (rect, text, frame, ...)."
+        },
+        "nameContains": {
+          "type": "string",
+          "description": "Optional: only shapes whose name contains this text (case-insensitive)."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "Maximum number of shapes returned (default 50, max 200)."
+        }
+      },
+      "required": ["fileId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_get_shape",
+    "description": "Read one shape of a Penpot file through a compact projection (identity, placement, box).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "description": "Penpot file id."
+        },
+        "shapeId": {
+          "type": "string",
+          "description": "Shape id inside that file."
+        }
+      },
+      "required": ["fileId", "shapeId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_rename_shape",
+    "description": "Rename one shape of a Penpot file (mod-obj set name) and verify the result by reading the file back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "description": "Penpot file id."
+        },
+        "shapeId": {
+          "type": "string",
+          "description": "Shape id inside that file."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250,
+          "description": "New shape name (1-250 characters)."
+        }
+      },
+      "required": ["fileId", "shapeId", "name"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_create_rect",
+    "description": "Create a rectangle in a Penpot file (add-obj) and verify it by reading the file back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "description": "Penpot file id."
+        },
+        "pageId": {
+          "type": "string",
+          "description": "Optional: page that receives the rectangle (default the first page)."
+        },
+        "frameId": {
+          "type": "string",
+          "description": "Optional: parent frame (default the page's root frame)."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250,
+          "description": "Rectangle name (1-250 characters)."
+        },
+        "x": {
+          "type": "number",
+          "description": "Left edge in the parent frame's space."
+        },
+        "y": {
+          "type": "number",
+          "description": "Top edge in the parent frame's space."
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Width, greater than zero."
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Height, greater than zero."
+        }
+      },
+      "required": ["fileId", "name", "x", "y", "width", "height"],
+      "additionalProperties": false
+    }
   }
 ]

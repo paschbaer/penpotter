@@ -19,16 +19,19 @@
 //! ```
 mod body;
 
+pub mod args;
+pub mod change;
 pub mod config;
 pub mod dispatcher;
 pub mod files;
 pub mod reqwest_transport;
 pub mod response;
 pub mod rpc;
+pub mod shapes;
 pub mod spike;
 pub mod transport;
 
-pub use body::NAME_MAX_CHARS;
+pub use args::NAME_MAX_CHARS;
 pub use config::{
     normalize_prefix, PenpotConfig, BASE_URL_ENV, DEFAULT_BASE_URL, DEFAULT_PATH_PREFIX,
     LEGACY_PATH_PREFIX, PATH_PREFIX_ENV, TOKEN_ENV,

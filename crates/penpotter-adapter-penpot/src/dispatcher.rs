@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::config::PenpotConfig;
 use crate::response;
 use crate::rpc::{self, PenpotCommand};
+use crate::shapes;
 use crate::transport::{PenpotHttp, PenpotRequest};
 
 /// Dispatches the Penpot REST tools (`penpot_*`).
@@ -85,10 +86,31 @@ impl PenpotDispatcher {
         response::map_response(&response)
             .map_err(|error| response::with_url(error, &request.url))
     }
+
+    /// Runs one semantic shape tool: it reads the file, answers a compact
+    /// payload and verifies writes by reading the file back.
+    fn dispatch_shape(
+        &self,
+        name: &str,
+        args: &Value,
+        sink: Option<ProgressSink>,
+    ) -> Result<Value, PenpotterError> {
+        let config = self.credentials.clone()?;
+        emit(&sink, 0, format!("penpot: {name} requested"));
+        let payload = shapes::call(self.http.as_ref(), &config, name, args)?;
+        emit(&sink, 1, format!("penpot: {name} answered"));
+        Ok(response::text_result(&payload))
+    }
 }
 
 impl ToolDispatcher for PenpotDispatcher {
     fn call(&self, name: &str, args: &Value, _meta: &Value, sink: Option<ProgressSink>) -> Value {
+        if shapes::is_tool(name) {
+            return match self.dispatch_shape(name, args, sink) {
+                Ok(result) => result,
+                Err(error) => error.to_tool_result(),
+            };
+        }
         match PenpotCommand::from_tool_name(name) {
             Some(command) => match self.dispatch(command, args, sink) {
                 Ok(result) => result,

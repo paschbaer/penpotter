@@ -289,15 +289,27 @@ pub fn root_frame_id(page_id: &str, page: &Value) -> String {
         .unwrap_or_else(|| page_id.to_string())
 }
 
-/// Where a new shape goes: the first page of the file plus the id of its root
-/// frame. `None` for a file without pages.
-pub fn first_page_with_root(file: &Value) -> Result<Option<(String, String)>, PenpotterError> {
+/// Where a new shape goes: the named page (or the first page) plus the id of
+/// its root frame. `None` when the file has no such page.
+pub fn page_with_root(
+    file: &Value,
+    wanted: Option<&str>,
+) -> Result<Option<(String, String)>, PenpotterError> {
     let entries = page_entries(file)?;
-    let Some((page_id, page)) = entries.into_iter().next() else {
+    let found = match wanted {
+        Some(page_id) => entries.into_iter().find(|(id, _)| id == page_id),
+        None => entries.into_iter().next(),
+    };
+    let Some((page_id, page)) = found else {
         return Ok(None);
     };
     let frame_id = root_frame_id(&page_id, page);
     Ok(Some((page_id, frame_id)))
+}
+
+/// The first page with its root frame.
+pub fn first_page_with_root(file: &Value) -> Result<Option<(String, String)>, PenpotterError> {
+    page_with_root(file, None)
 }
 
 /// The box of a rectangle: position and size in the parent frame's space.

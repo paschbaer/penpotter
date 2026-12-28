@@ -15,14 +15,19 @@ const EXCERPT_CHARS: usize = 300;
 /// typed error. Unauthorized is never retryable, 5xx and 429 are retryable.
 pub fn map_response(response: &PenpotResponse) -> Result<Value, PenpotterError> {
     if (200..300).contains(&response.status) {
-        return Ok(json!({
-            "content": [{
-                "type": "text",
-                "text": response.body.to_string(),
-            }],
-        }));
+        return Ok(text_result(&response.body));
     }
     Err(error_for_status(response.status, &response.body))
+}
+
+/// Wraps one JSON payload as an MCP tool result.
+pub fn text_result(payload: &Value) -> Value {
+    json!({
+        "content": [{
+            "type": "text",
+            "text": payload.to_string(),
+        }],
+    })
 }
 
 /// Builds the error for a non-2xx status.
