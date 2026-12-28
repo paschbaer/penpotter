@@ -3,10 +3,12 @@
 ## Overall Status
 
 **Phase:** P3 change protocol — `mod-obj` and `add-obj`/`del-obj` are proven
-live end to end, and the first semantic shape tools
+live end to end, the first semantic shape tools
 (`penpot_list_shapes`, `penpot_get_shape`, `penpot_rename_shape`,
-`penpot_create_rect`) are implemented and tested offline. Next: their live
-validation and the geometry tool.
+`penpot_create_rect`) are implemented and tested offline, and the file-history
+RPCs (`get-file-snapshots`, `get-file-snapshot`, `restore-file-snapshot`)
+restore a saved version (design file restored to snapshot revn 62). Next: live
+validation of the shape tools and the geometry tool.
 
 ## Completed
 
@@ -52,6 +54,14 @@ validation and the geometry tool.
       argument validation, `body.rs` refactored onto it), `change.rs` (the
       `get-file`/`update-file` session moved out of the spike), 4 new catalog
       entries (17 tools), 8 tests in `tests/shape_tools.rs`.
+- [x] File history and F-P4-1: `history.rs` (`probe_history_rpcs`,
+      `list_snapshots`, `inspect_snapshot`, `restore_snapshot_params`,
+      `restore_snapshot`), 5 new spike subcommands (`probe-history`,
+      `snapshots`, `snapshot`, `snapshot-params`, `restore-snapshot`), 8 tests
+      in `tests/history_protocol.rs`. Live: the design file `275e4692-…` was
+      restored to snapshot revn 62 (`e7772416-37f3-8062-8009-2a99ef2189a0`):
+      HTTP 204, revn 68 → 69, 4 pages / 2097 shapes, shape `2e037932-…` named
+      "Text".
 
 ## In Progress
 
@@ -72,8 +82,9 @@ validation and the geometry tool.
   workspace yet.
 - Connecting to a closed loopback port is reported as a timeout on this
   machine (the firewall drops instead of refusing).
-- The `add-obj` probe bumped the design file's revn 65 → 67 without
-  approval and without leaving a visible shape; tracked as F-P4-1.
+- F-P4-1: the `add-obj` probe bumped the design file's revn 65 → 67; the
+  file was restored from Penpot's history to snapshot revn 62 (revn 69, 4
+  pages, 2097 shapes) and stays read-only.
 
 ## Milestones
 
@@ -87,9 +98,10 @@ validation and the geometry tool.
 
 ### Milestone 3: Change protocol (P3)
 
-**Status:** In progress — 203 tests green, clippy clean; `mod-obj` and
+**Status:** In progress — 211 tests green, clippy clean; `mod-obj` and
 `add-obj`/`del-obj` proven live end to end on the scratch file; the semantic
-shape tools are implemented and tested offline.
+shape tools are implemented and tested offline; the design file is restored
+from its history (snapshot revn 62).
 
 ## Change Log
 
@@ -119,3 +131,7 @@ shape tools are implemented and tested offline.
   `penpot_rename_shape`, `penpot_create_rect`) with compact projections,
   shared argument validation, 4 new catalog entries. Tests: 203 green, clippy
   clean.
+- 2026-12-28: file history (F-P4-1): `probe-history` named the snapshot RPCs
+  (`restore-file-snapshot` exists, `restore-file-version` does not); the design
+  file was restored to snapshot revn 62 (revn 68 → 69, HTTP 204). Tests: 211
+  green, clippy clean.

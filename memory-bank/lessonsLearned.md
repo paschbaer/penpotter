@@ -43,6 +43,30 @@ For every lesson, include:
   `crates/penpotter-adapter-penpot/src/spike.rs` (`add_obj_candidates`).
 - **Status:** Validated
 
+### Penpot file history lives under the *snapshot* RPC names
+
+- **Date:** 2026-12-28
+- **Context:** Rolling the design file back after the accidental `add-obj`
+  probe (F-P4-1).
+- **Observation:** `penpotter-spike probe-history` (empty bodies) found
+  `get-file-snapshots`, `get-file-snapshot`, the `update-`/`create-`/`delete-`/
+  `lock-`/`unlock-file-snapshot` family and `restore-file-snapshot`; the names
+  `restore-file-version`, `restore-file` and `get-file-versions` answer 404.
+  `restore-file-snapshot` needs exactly `{file-id, id}`, answers HTTP 204 and
+  bumps revn (68 → 69) with a fresh `vern`. The snapshot list labels the
+  automatic versions `internal/snapshot/<revn>` (`createdBy: system`).
+- **Root cause:** The UI calls them versions; the RPCs call them snapshots.
+- **Lesson:** RPC names do not follow the UI wording. An empty-body probe of
+  candidate names settles them without guessing and without touching a file.
+- **Action:** `history.rs` (`probe_history_rpcs`, `list_snapshots`,
+  `inspect_snapshot`, `restore_snapshot`); the spike subcommands
+  `probe-history`/`snapshots`/`snapshot`/`snapshot-params`/`restore-snapshot`.
+- **Evidence:** F-P4-1 in `memory-bank/remaining-work-plan.md`;
+  `crates/penpotter-adapter-penpot/src/history.rs`;
+  `crates/penpotter-adapter-penpot/tests/history_protocol.rs`.
+- **Status:** Validated
+
+## Avoid These Mistakes
 ## Avoid These Mistakes
 
 - **Sending `update-file` to a design file "because the ids are random".** It

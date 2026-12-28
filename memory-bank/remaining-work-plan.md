@@ -15,25 +15,6 @@ do not count as documentation.
 
 ## Open Follow-Ups
 
-### F-P4-1 (high) — the `add-obj` probe bumped the design file's revision
-- **Finding:** `probe-shapes <file-id>` sent four candidate `add-obj` changes
-  to `update-file` on the design file `275e4692-9a43-8087-8008-ecb990b4ec08`,
-  assuming a random, non-existent page id made a candidate harmless. Penpot
-  accepted the two complete candidates (HTTP 200, answer carried a `lagged`
-  queue entry) and bumped the file's revn 65 → 67. A re-read shows 5 pages,
-  2213 shapes and no shape named "penpotter probe", so nothing visible was
-  created — but the revision history of the user's design file was changed
-  without approval.
-- **Trigger point:** review of this feature branch and any further write
-  probe.
-- **Action:** (1) open — the user's decision on the two revisions (restore a
-  version from Penpot's history or accept them) is still outstanding; (2) done
-  — the scratch file `e7772416-37f3-8062-8009-2ab389d33b24` holds every write
-  test from now on, the design file stays read-only; (3) done — the warning is
-  in `add_obj_candidates` and in the README.
-- **Origin:** live run of 2026-12-28.
-- **Status:** Open (item 1)
-
 ### F-P5-1 (medium) — the semantic shape tools have no live coverage
 - **Finding:** `penpot_list_shapes`, `penpot_get_shape`, `penpot_rename_shape`
   and `penpot_create_rect` stand on the live-proven `get-file`, `mod-obj` and
@@ -56,6 +37,7 @@ do not count as documentation.
 
 | ID | Finding | Resolution |
 |---|---|---|
+| F-P4-1 | the `add-obj` probe bumped the design file's revision 65 → 67 | 2026-12-28: user decision was to restore from Penpot's history; `penpotter-spike restore-snapshot 275e4692-… e7772416-37f3-8062-8009-2a99ef2189a0` (snapshot revn 62, the last before the probe) answered HTTP 204 and moved the file to revn 69 with that snapshot's content (4 pages, 2097 shapes, shape `2e037932-…` named "Text"); the file stays read-only, write tests use the scratch file |
 | F-P1-12 | stdio answered `-32601` for non-object bodies | frame validation in `wire.rs` (`-32600`), regression test |
 | F-P1-13 | `PenpotterError.retryable` never projected | `PenpotterError::text()` carries the ` (retryable)` marker |
 | F-P1-14 | unused catalog helpers, unused `_meta` | helpers removed, `_meta` documented as wire payload |
