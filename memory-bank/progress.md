@@ -9,7 +9,8 @@ shape tools (`penpot_list_shapes`, `penpot_get_shape`, `penpot_rename_shape`,
 scratch file, and the file-history RPCs restore a saved version (design file
 restored to snapshot revn 62). Geometry writes go over Transit-encoded
 `update-file` bodies with the short record tags `rect`/`point` (F-P6-1
-resolved). 217 tests green, clippy clean; open follow-ups F-P7-1 … F-P7-5.
+resolved). The five review follow-ups F-P7-1 … F-P7-5 are handled on branch
+`feature/003-fix-review-findings`; 221 tests green, clippy clean.
 
 ## Completed
 
@@ -167,3 +168,11 @@ history (snapshot revn 62).
   tags `rect`/`point` discovered via a Transit read, `penpot_set_shape_geometry`
   live-verified on the scratch file (revn 79 → 83, `verified: true`); probes
   moved to `probes.rs`. Tests: 217 green, clippy clean.
+
+- 2026-12-28: review follow-ups F-P7-1 … F-P7-5 handled in a guidance workflow on
+  `feature/003-fix-review-findings`: cross-page frame rejected in
+  `penpot_create_rect`, fallible `find_shape`/`find_shape_object` (malformed
+  answer → `upstream.protocol`), drift guard covers the five shape tools,
+  `transit::string` removed and ids UUID-validated, geometry schema requires
+  at least one geometry key. Removed a stale unused import and a dead test
+  helper in `tests/change_protocol.rs`. Tests: 221 green, clippy clean.

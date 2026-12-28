@@ -44,7 +44,7 @@ constructed.
 | `penpot_get_shape` | `get-file` (projection) | `fileId`, `shapeId` (required) |
 | `penpot_rename_shape` | `get-file` → `update-file` (`mod-obj`) → `get-file` | `fileId`, `shapeId`, `name` (required) |
 | `penpot_create_rect` | `get-file` → `update-file` (`add-obj`) → `get-file` | `fileId`, `name`, `x`, `y`, `width`, `height` (required), `pageId`, `frameId` (optional) |
-| `penpot_set_shape_geometry` | `get-file` → `update-file` (`mod-obj`, Transit) → `get-file` | `fileId`, `shapeId` (required), `x`, `y`, `width`, `height` (optional, at least one must differ from the stored box) |
+| `penpot_set_shape_geometry` | `get-file` → `update-file` (`mod-obj`, Transit) → `get-file` | `fileId`, `shapeId` (required), `x`, `y`, `width`, `height` (at least one required, and a value must differ from the stored box) |
 
 Each Penpot tool posts to `<base>/api/rpc/command/<rpc>` with a kebab-case JSON body
 (`team-id`, `file-id`, `project-id`, `search-term`, `is-shared`) and the
@@ -77,7 +77,9 @@ shape found"), and the scalars `x`/`y`/`width`/`height` alone are accepted but
 leave `selrect` and `points` stale. The change therefore sets the box, the
 `Rect` record (`~#rect`) and the four `Point` records (`~#point`) in one
 `mod-obj`; the answer reports `verified` from the read-back. Rotated shapes and
-containers (frames, groups) are rejected.
+containers (frames, groups) are rejected. A malformed `get-file` answer is reported as
+`upstream.protocol` rather than \"shape not in file\", and `penpot_create_rect`
+refuses a `frameId` that belongs to another page.
 
 Errors map onto contract codes: `upstream.unauthorized` (401/403),
 `upstream.error` (other non-2xx, non-JSON success bodies, oversized or

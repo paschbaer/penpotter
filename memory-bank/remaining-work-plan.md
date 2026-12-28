@@ -15,69 +15,17 @@ do not count as documentation.
 
 ## Open Follow-Ups
 
-### F-P7-1 (medium) — `penpot_create_rect` accepts a frame from another page
-- **Finding:** the `frameId` check only verifies `type == "frame"`
-  (`shapes.rs`; `files::find_shape_object` searches every page), so
-  `pageId: A` with a frame of page B passes validation and sends an
-  inconsistent `add-obj` (`page-id: A`, `frame-id: B`). Penpot's malli check
-  does not look at file state.
-- **Trigger point:** the next change to `penpot_create_rect` or any review of
-  the shape tools.
-- **Action:** required — reject the frame unless the shape's page equals the
-  requested page; add a two-page regression test.
-- **Origin:** independent review of the branch, 2026-12-28.
-- **Status:** Open
-
-### F-P7-2 (medium) — a malformed `get-file` body becomes `contract.invalid_arguments`
-- **Finding:** `files::find_shape` / `find_shape_object` end in
-  `page_entries(file).ok()?`, so an unreadable answer turns into "shape not in
-  file" (`contract.invalid_arguments`) instead of `upstream.protocol`; the
-  lookup path never emits the protocol code.
-- **Trigger point:** the next change to the file model or the error contract.
-- **Action:** required — return `Result<Option<..>, PenpotterError>` and
-  propagate the parse error; cover the tool path with a malformed answer.
-- **Origin:** independent review of the branch, 2026-12-28.
-- **Status:** Open
-
-### F-P7-3 (medium) — the catalog drift guard skips the five shape tools
-- **Finding:** `tests/catalog_mapping_drift.rs` selects `penpot_entries()`
-  through `PenpotCommand::from_tool_name`, which excludes the shape tools
-  (`shapes::is_tool`). The README claims the guard covers every advertised
-  `inputSchema`; for the shape tools only names, schema acceptance and unknown
-  keys are checked — a changed `maxLength` or an extra `required` key in the
-  catalog would fail no test.
-- **Trigger point:** the next shape-tool or catalog-schema change.
-- **Action:** required — extend the filter with `shapes::is_tool`, give
-  `sample()` a numeric value, cover the five tools.
-- **Origin:** independent review of the branch, 2026-12-28.
-- **Status:** Open
-
-### F-P7-4 (low) — `transit::string` is unused; `transit::uuid` does not validate
-- **Finding:** the escaping helper `transit::string` is only called from a unit
-  test and `uuid()` prefixes `~u` onto any string, so the first string-valued
-  attribute added to a Transit change would be emitted unescaped and a bad
-  `fileId` would become an invalid `~u...` token.
-- **Trigger point:** the next Transit-encoded change or tool argument.
-- **Action:** required — route string values through `transit::string` and
-  validate the UUID shape (or drop the unused helper).
-- **Origin:** independent review of the branch, 2026-12-28.
-- **Status:** Open
-
-### F-P7-5 (low) — the geometry tool schema admits a no-op call
-- **Finding:** `penpot_set_shape_geometry` declares `fileId` and `shapeId` as
-  the only required keys, so a schema-conformant call without any of
-  `x`/`y`/`width`/`height` reaches the runtime and fails with
-  "no geometry change".
-- **Trigger point:** the next edit of the shape-tool schemas.
-- **Action:** optional — state the constraint in the tool description and
-  require at least one geometry key (`minProperties` or `anyOf`).
-- **Origin:** independent review of the branch, 2026-12-28.
-- **Status:** Open
+None.
 
 ## Handled Follow-Ups
 
 | ID | Finding | Resolution |
 |---|---|---|
+| F-P7-5 | the geometry tool schema admits a no-op call | `anyOf` over `x`/`y`/`width`/`height` and a description that names the constraint in `test-fixtures/tool-catalog.json`; test `the_geometry_schema_demands_at_least_one_geometry_key` |
+| F-P7-4 | `transit::string` unused; `transit::uuid` unvalidated | `transit::string` removed; `transit::is_uuid` added and `change::update_file_transit` rejects a non-UUID file/session id before building the body; test `a_non_uuid_id_is_rejected_before_the_change_is_sent` |
+| F-P7-3 | the catalog drift guard skipped the shape tools | `tests/catalog_mapping_drift.rs` now selects `shapes::is_tool` entries too, samples integers/numbers per schema type and judges the shape tools by argument acceptance; a tampered `maxLength` on `penpot_rename_shape` proves the guard now fails on schema drift |
+| F-P7-2 | a malformed `get-file` body became `contract.invalid_arguments` | `files::find_shape` / `files::find_shape_object` return `Result<Option<..>>` (option A of the decision framework), every call site propagates; test `an_unreadable_file_answer_is_a_protocol_error` (get_shape, rename_shape, set_shape_geometry) |
+| F-P7-1 | `penpot_create_rect` accepted a frame from another page | the frame is resolved through the page-carrying lookup and rejected when its page differs from the target page; test `create_rect_rejects_a_frame_from_another_page` |
 | F-P7-10 | placeholder test without an assertion (`change_protocol.rs`) | test removed (217 tests green) |
 | F-P7-9 | merged doc comment in `files.rs` | stray prefix removed |
 | F-P7-8 | memory-bank contradicted the code (tool count, change-log order, duplicate entry) | `progress.md` corrected (18 tools, chronological change log) |
