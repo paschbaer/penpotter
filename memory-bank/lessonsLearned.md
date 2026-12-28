@@ -21,7 +21,35 @@ For every lesson, include:
 
 ## Validated Lessons
 
-No validated lessons yet.
+### A non-existent page id is no safety net for Penpot `update-file`
+
+- **Date:** 2026-12-28
+- **Context:** Probing the `add-obj` change schema against a live Penpot file.
+- **Observation:** Four candidate changes carrying a random page id were sent to
+  `update-file`. The two incomplete ones were rejected by `params-validation`
+  (HTTP 400 with the malli path of the missing key). The two complete ones
+  answered HTTP 200 with a `lagged` queue entry and bumped the file's revn
+  65 → 67; a re-read showed 5 pages and 2213 shapes, no new shape.
+- **Root cause:** Penpot validates the change map (malli) before it looks at
+  file state, and an `update-file` against a file that another session holds is
+  queued and counted as a revision; the unknown page id does not fail the
+  request on that path.
+- **Lesson:** "random identifiers cannot touch the file" is false for
+  `update-file`. Any write probe — even one whose ids cannot exist — belongs on
+  a scratch file.
+- **Action:** keep the warning in `spike::add_obj_candidates` and in the
+  README; obtain a scratch file before write probes.
+- **Evidence:** F-P4-1 in `memory-bank/remaining-work-plan.md`;
+  `crates/penpotter-adapter-penpot/src/spike.rs` (`add_obj_candidates`).
+- **Status:** Validated
+
+## Avoid These Mistakes
+
+- **Sending `update-file` to a design file "because the ids are random".** It
+  bumps `revn` and pollutes that file's history. Use a scratch file.
+- **Trusting the Penpot sources over the served schema.** The live instance
+  named `:obj :x`/`:y`/`:width`/`:height` and then `:obj :selrect` as required
+  keys of an `add-obj` object.
 
 ## Proposed Lessons
 

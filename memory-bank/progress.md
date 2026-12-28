@@ -2,8 +2,8 @@
 
 ## Overall Status
 
-**Phase:** P3 spike prepared (change protocol through the REST API); run against
-a live instance outstanding.
+**Phase:** P3 spike — the change protocol works live for `mod-obj`; `add-obj` is
+schema-confirmed but still needs a scratch file for the end-to-end run.
 
 ## Completed
 
@@ -29,16 +29,24 @@ a live instance outstanding.
 - [x] Live API discovery: prefix, JSON negotiation, body keys, `pagesIndex`
       structure (probes `--probe`, `--probe-rpcs`, `--probe-shapes`, `--inspect`).
 - [x] `--shapes`: lists the addressable shapes of a file.
+- [x] Live run against design.penpot.app: `probe` (HTTP 200 on
+      `/api/rpc/command/`), `shapes` (2213 shapes), `probe-shapes` (all 12 RPC
+      bodies pass validation → F-P2-1 settled), `rename` (mod-obj proven live,
+      revn 63 → 64, shape restored to "Text").
+- [x] `add-obj` schema probed live (`probe-shapes <file-id>`): missing
+      `x`/`y`/`width`/`height`, then `selrect`, named by the malli path; the
+      complete candidate is accepted (HTTP 200). `files::add_obj`,
+      `files::shape_keys_lines`, `spike::probe_add_obj`, 6 tests.
 
 ## In Progress
 
-- [ ] Live run of `penpotter-spike` against a Penpot instance.
+- [ ] End-to-end `add-obj`: needs a scratch file (blocked, see F-P4-1 in
+      `remaining-work-plan.md`).
 
 ## Planned
 
 - [ ] Promote the change builders into MCP tools (`penpot_update_shape`, then
       `penpot_create_shape` via `add-obj`).
-- [ ] Resolve F-P2-1 (`duplicate-file` parameters) with the live run.
 - [ ] Team operations (invitations, members, `update-team`).
 - [ ] Re-enable `arch-gate` once the workspace is GitNexus-indexed.
 
@@ -48,8 +56,8 @@ a live instance outstanding.
   workspace yet.
 - Connecting to a closed loopback port is reported as a timeout on this
   machine (the firewall drops instead of refusing).
-- The change protocol is modelled from the Penpot backend sources
-  (`files_update.clj`, `changes.cljc`); no live confirmation yet.
+- The `add-obj` probe bumped the design file's revn 65 → 67 without
+  approval and without leaving a visible shape; tracked as F-P4-1.
 
 ## Milestones
 
@@ -63,7 +71,8 @@ a live instance outstanding.
 
 ### Milestone 3: Change protocol (P3)
 
-**Status:** Spike prepared — 168 tests green, clippy clean; live run pending.
+**Status:** In progress — 188 tests green, clippy clean; `mod-obj` proven live,
+`add-obj` schema-confirmed, end-to-end `add-obj` pending a scratch file.
 
 ## Change Log
 
@@ -79,3 +88,9 @@ a live instance outstanding.
   (`id` vs `file-id` vs `project-id`; `delete-*` use `id`), `--probe-shapes`
   for candidate bodies, typed key inventory for an unknown file-answer shape.
   Tests: 178 green, clippy clean.
+- 2026-12-28: live write path: `mod-obj` rename applied and verified by
+  read-back; the spike CLI switched to positional subcommands for the sandbox
+  allowlist. `add-obj` probed against the live instance: the malli paths name
+  `:obj :x` then `:obj :selrect` as required, the complete geometry candidate
+  is accepted; the probe also bumped the design file's revn twice (F-P4-1),
+  so write probes stay on scratch files. Tests: 188 green, clippy clean.
