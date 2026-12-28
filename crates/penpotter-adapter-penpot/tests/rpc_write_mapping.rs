@@ -180,7 +180,7 @@ fn rename_file_and_duplicate_file_map_the_file_id() {
     assert_eq!(calls[0].url, "https://penpot.test/api/rpc/command/rename-file");
     assert_eq!(
         calls[0].body,
-        json!({"file-id": "file-1", "name": "Renamed file"})
+        json!({"id": "file-1", "name": "Renamed file"})
     );
     assert_eq!(calls[1].url, "https://penpot.test/api/rpc/command/duplicate-file");
     assert_eq!(calls[1].body, json!({"file-id": "file-1"}));

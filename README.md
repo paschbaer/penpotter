@@ -177,3 +177,24 @@ edit makes Penpot reject the change instead of silently overwriting it.
 The same binary is the place to check the remaining unknowns against a real
 instance: whether Penpot accepts the `mod-obj`/`set` shape as sent, and whether
 `add-obj` (new shapes) and `duplicate-file` need further parameters.
+
+### Live findings (2026-12-28, design.penpot.app)
+
+- **Path prefix:** `/api/rpc/command/<rpc>` answers; `/api/main/<rpc>` returns
+  HTTP 404 (`null`). The adapter defaults to `/api/rpc/command/`.
+- **Content negotiation:** the API supports `application/json` and
+  `application/transit+json`; **transit is the default**. The transport now
+  sends `Accept: application/json`, otherwise Penpot answers Transit-encoded
+  bodies (`["^ ","~:type",...]`) that this adapter does not decode.
+- **Parameter names are RPC-specific:** `get-file` takes `id` (confirmed live;
+  the schema rejects `file-id`), `rename-file` takes `id` + `name` (API docs),
+  `get-projects` takes `team-id` (backend schema). `duplicate-file`,
+  `delete-file`, `get-project-files`, `rename-project` and `delete-project`
+  still send the kebab-case keys and are **unverified**.
+  `penpotter-spike --probe-rpcs` sends an empty body to every RPC and prints
+  Penpot's `params-validation` message, which names the required parameters —
+  run it to settle the remaining keys.
+
+```bash
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --probe-rpcs
+```

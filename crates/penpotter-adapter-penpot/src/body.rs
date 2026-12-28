@@ -21,7 +21,7 @@ pub fn build_body(command: PenpotCommand, args: &Value) -> Result<Value, Penpott
         _ => return Err(invalid(command, "arguments must be a JSON object")),
     };
     match command {
-        PenpotCommand::GetFile => id_body(command, map, "fileId", "file-id"),
+        PenpotCommand::GetFile => id_body(command, map, "fileId", "id"),
         PenpotCommand::GetProjectFiles => id_body(command, map, "projectId", "project-id"),
         PenpotCommand::GetProjects => id_body(command, map, "teamId", "team-id"),
         PenpotCommand::GetTeams => {
@@ -47,7 +47,7 @@ pub fn build_body(command: PenpotCommand, args: &Value) -> Result<Value, Penpott
             }
             Ok(body)
         }
-        PenpotCommand::RenameFile => named_body(command, map, "fileId", "file-id"),
+        PenpotCommand::RenameFile => named_body(command, map, "fileId", "id"),
         PenpotCommand::DuplicateFile | PenpotCommand::DeleteFile => {
             id_body(command, map, "fileId", "file-id")
         }

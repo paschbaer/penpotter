@@ -18,6 +18,14 @@ i.e. without a browser, a plugin or the Penpot MCP bridge.
   `--rename "<name>"` (one `mod-obj` set change plus verification).
 - `penpotter-core`: new `ErrorCode::UpstreamProtocol` (`upstream.protocol`) for
   an unreadable file answer.
+- Live probe against design.penpot.app confirmed: `/api/rpc/command/` answers
+  (200), `/api/main/` is 404; responses default to **transit+json**, so the
+  transport now sends `Accept: application/json`; `get-file` requires `id`
+  (not `file-id`) — the adapter sends `id` for `get-file` and `rename-file`.
+- `penpotter-spike --probe-rpcs` is prepared (not yet run): it sends an empty
+  body per RPC and prints Penpot's validation message, which names the required
+  parameters — the way to settle `duplicate-file`, `delete-file`,
+  `get-project-files`, `rename-project`, `delete-project`.
 - Tests: 168 green, `clippy -D warnings` clean; `tests/change_protocol.rs`
   covers the mapping, the session id shape and the spike flow over the fake
   transport.

@@ -44,7 +44,7 @@ pub fn get_file(
     config: &PenpotConfig,
     file_id: &str,
 ) -> Result<Value, PenpotterError> {
-    send(http, config, "get-file", json!({ "file-id": file_id }))
+    send(http, config, "get-file", json!({ "id": file_id }))
 }
 
 /// Applies changes to a file at a known revision (`update-file`).
@@ -180,6 +180,36 @@ pub fn probe(http: &dyn PenpotHttp, config: &PenpotConfig) -> String {
                 lines.push(format!("probe {url} -> HTTP {} body={body}", answered.status));
             }
             Err(error) => lines.push(format!("probe {url} -> {error}")),
+        }
+    }
+    lines.join("\n")
+}
+
+/// Sends an empty body to every RPC and prints status plus the first 160
+/// characters of the answer. Penpot answers `params-validation` errors that
+/// name the missing parameters, which is how the exact body keys are learned
+/// without guessing. No call can succeed with an empty body, so this probe is
+/// side-effect free.
+pub fn probe_rpcs(http: &dyn PenpotHttp, config: &PenpotConfig) -> String {
+    let mut lines = Vec::new();
+    for command in crate::rpc::PenpotCommand::ALL {
+        let url = config.endpoint(command.rpc_name());
+        let request = PenpotRequest {
+            url: url.clone(),
+            token: config.token().to_string(),
+            body: json!({}),
+        };
+        match http.post_json(&request) {
+            Ok(answered) => {
+                let body: String = answered.body.to_string().chars().take(160).collect();
+                lines.push(format!(
+                    "{} -> HTTP {} {}",
+                    command.rpc_name(),
+                    answered.status,
+                    body
+                ));
+            }
+            Err(error) => lines.push(format!("{} -> {error}", command.rpc_name())),
         }
     }
     lines.join("\n")

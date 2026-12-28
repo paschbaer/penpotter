@@ -13,6 +13,9 @@
 //!   a non-2xx body is kept as a string so the response mapper can report the
 //!   excerpt.
 //!
+//! `Accept: application/json` is mandatory: Penpot's content negotiation defaults
+//! to `application/transit+json`, which this adapter does not decode.
+//!
 //! Redirects are not followed: this port speaks a JSON-RPC `POST`, and a 3xx
 //! would silently turn it into a bodyless `GET`.
 
@@ -20,7 +23,7 @@ use std::io::Read;
 use std::time::Duration;
 
 use reqwest::blocking::Client;
-use reqwest::header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE};
+use reqwest::header::{HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::redirect::Policy;
 use serde_json::Value;
 
@@ -96,6 +99,7 @@ impl PenpotHttp for ReqwestTransport {
             .post(&request.url)
             .header(AUTHORIZATION, authorization)
             .header(CONTENT_TYPE, "application/json")
+            .header(ACCEPT, "application/json")
             .body(request.body.to_string())
             .send()
             .map_err(|error| classify(&error))?;

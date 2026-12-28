@@ -41,7 +41,7 @@ fn get_file_maps_the_camel_case_argument_to_the_kebab_case_body() {
     assert!(!support::is_error(&result));
     let calls = http.calls();
     assert_eq!(calls[0].url, "https://penpot.test/api/rpc/command/get-file");
-    assert_eq!(calls[0].body, json!({"file-id": "file-1"}));
+    assert_eq!(calls[0].body, json!({"id": "file-1"}));
 }
 
 #[test]

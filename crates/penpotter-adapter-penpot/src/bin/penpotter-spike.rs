@@ -17,22 +17,25 @@ use penpotter_adapter_penpot::timeout_from_env;
 use penpotter_adapter_penpot::ReqwestTransport;
 
 fn usage() -> String {
-    "usage: penpotter-spike --file <file-id> [--rename <new-shape-name>] | --probe".to_string()
+    "usage: penpotter-spike --file <file-id> [--rename <new-shape-name>] | --probe | --probe-rpcs".to_string()
 }
 
 struct Args {
     file_id: Option<String>,
     rename_to: Option<String>,
     probe: bool,
+    probe_rpcs: bool,
 }
 
 fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut file_id: Option<String> = None;
     let mut rename_to: Option<String> = None;
     let mut probe = false;
+    let mut probe_rpcs = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--probe" => probe = true,
+            "--probe-rpcs" => probe_rpcs = true,
             "--file" => {
                 file_id = Some(args.next().ok_or_else(|| "--file needs a value".to_string())?);
             }
@@ -46,11 +49,11 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
             other => return Err(format!("unknown argument: {other}\n{}", usage())),
         }
     }
-    if probe {
-        return Ok(Args { file_id, rename_to, probe });
+    if probe || probe_rpcs {
+        return Ok(Args { file_id, rename_to, probe, probe_rpcs });
     }
     match file_id {
-        Some(id) => Ok(Args { file_id: Some(id), rename_to, probe }),
+        Some(id) => Ok(Args { file_id: Some(id), rename_to, probe, probe_rpcs }),
         None => Err(format!("missing --file (or --probe)\n{}", usage())),
     }
 }
@@ -79,6 +82,10 @@ fn main() -> ExitCode {
     };
     if args.probe {
         println!("{}", spike::probe(&transport, &config));
+        return ExitCode::SUCCESS;
+    }
+    if args.probe_rpcs {
+        println!("{}", spike::probe_rpcs(&transport, &config));
         return ExitCode::SUCCESS;
     }
     let file_id = args.file_id.unwrap_or_default();

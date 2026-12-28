@@ -72,6 +72,10 @@ fn a_successful_call_sends_the_token_header_and_decodes_the_body() {
     );
     assert!(raw.contains("content-type: application/json"), "{raw}");
     assert!(raw.contains("/api/rpc/command/get-projects"), "{raw}");
+    assert!(
+        raw.contains("accept: application/json"),
+        "content negotiation must force plain JSON: {raw}"
+    );
     assert!(raw.contains("\"teamid\":\"team-1\""), "{raw}");
 }
 
