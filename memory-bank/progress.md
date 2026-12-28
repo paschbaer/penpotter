@@ -1,53 +1,36 @@
 # Progress
 
-> **Template notice:** This file is a template from `copilot-repo-template` and contains TODO placeholders. Replace the placeholders with repository-specific content — see `.github/prompts/fill-memory-bank.prompt.md`.
-
 ## Overall Status
 
-**Phase:** Initial setup
+**Phase:** P1 (port protocol layer)
 
-**Summary:** The Memory Bank has been initialized. Project-specific content is still required.
+**Summary:** Repository baseline is committed; the penpotter MCP server implementation
+starts on `feature/001-penpotter-scaffold`.
 
 ## Completed
 
-- [x] Create the Memory Bank directory structure.
-- [x] Add baseline documents for product, architecture, technology, and delivery context.
-- [x] Add a reusable lessons-learned document.
+- [x] Repository baseline on `main` (cleaned workspace, `.gitignore`, `tools/cargo-low.cmd`).
+- [x] Branch layout: `main` -> `develop` -> `feature/001-penpotter-scaffold`.
+- [x] `penpotter-mcp-server` skeleton compiles (`tools/cargo-low.cmd check --workspace --all-targets`).
 
 ## In Progress
 
-- [ ] Define project purpose, scope, and success criteria.
-- [ ] Document the initial architecture.
-- [ ] Record development and validation commands.
+- [ ] P1: protocol layer (`wire`, `stdio`, `http`, `sse`, `progress_stream`, `startup`).
 
 ## Planned
 
-- [ ] Define the first milestone.
-- [ ] Add acceptance criteria for the first deliverable.
-- [ ] Record initial architectural decisions.
-- [ ] Validate the development environment.
+- [ ] P2: `penpotter-core` and REST adapter (Penpot REST API v2.17).
+- [ ] P3: tool catalog, schemas, tests.
+- [ ] P4: README, memory bank documents.
 
 ## Known Issues
 
-- Project-specific placeholders remain unresolved.
-
-## Milestones
-
-### Milestone 1: Repository Ready
-
-**Status:** Not started
-
-**Exit criteria:**
-
-- [ ] Project brief is complete.
-- [ ] Build, test, lint, and run commands are documented and verified.
-- [ ] Architecture and important boundaries are documented.
-- [ ] Repository instructions reference the Memory Bank.
-- [ ] No unresolved critical setup issues remain.
+- `.github/prompts/` is empty although AGENTS.md references prompt files there.
 
 ## Change Log
 
-### Initial Setup
+### 2026-12-28
 
-- Initialized the Memory Bank.
-- Added `lessonsLearned.md`.
+- Renamed `master` to `main`, deleted guidance leftovers, initial commit.
+- Created `develop` and `feature/001-penpotter-scaffold`.
+- Added `tools/cargo-low.cmd`, `.gitignore`, minimal `penpotter-mcp-server` skeleton.
