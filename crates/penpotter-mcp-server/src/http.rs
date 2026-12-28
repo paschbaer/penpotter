@@ -112,10 +112,8 @@ async fn mcp_post(
         return echo_session_id(&headers, resp);
     }
     if !msg.is_object() || msg["method"].as_str().is_none() {
-        let resp = (
-            StatusCode::BAD_REQUEST,
-            Json(rpc_error_frame(-32600, "Invalid Request")),
-        )
+        let id = msg.get("id").cloned().unwrap_or(Value::Null);
+        let resp = (StatusCode::BAD_REQUEST, Json(wire::invalid_request_frame(id)))
             .into_response();
         return echo_session_id(&headers, resp);
     }

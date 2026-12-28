@@ -1,8 +1,8 @@
 //! Session registry aggregate.
 //!
 //! The registry owns every open transport session and is the single
-//! consistency boundary for capacity, expiry and shutdown
-//!. Expiry decisions are a pure operation over an injected `Instant`,
+//! consistency boundary for capacity, expiry and shutdown. Expiry decisions
+//! are a pure operation over an injected `Instant`,
 //! so the domain is testable without timers.
 
 use std::collections::HashMap;

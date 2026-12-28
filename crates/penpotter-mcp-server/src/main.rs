@@ -1,7 +1,8 @@
 //! penpotter-mcp-server binary — composition root: MCP transports over the
 //! ToolDispatcher port with the frozen-catalog tool surface.
 //!
-//! Entry selection:\n//! - stdio (default) — the transcript-loop transport,
+//! Entry selection:
+//! - stdio (default) — the transcript-loop transport,
 //! - streamable HTTP — via `--http` / `--transport http` or
 //!   `PENPOTTER_TRANSPORT=http`,
 //! - `--print-startup-report` — emits the startup report JSON (field-for-field
@@ -83,11 +84,14 @@ fn main() {
         match a.as_str() {
             "--http" => flag_http = true,
             "--print-startup-report" => print_report = true,
-            "--transport" => {
-                if args.next().as_deref() == Some("http") {
-                    flag_http = true;
-                }
-            }
+            "--transport" => match args.next().as_deref() {
+                Some("http") => flag_http = true,
+                Some("stdio") => flag_http = false,
+                other => fatal(&format!(
+                    "--transport expects http or stdio, got {}",
+                    other.unwrap_or("<missing>")
+                )),
+            },
             other if !other.starts_with('-') && catalog_path.is_none() => {
                 catalog_path = Some(other.to_string());
             }
@@ -96,8 +100,13 @@ fn main() {
     }
     let wants_http = flag_http || std::env::var("PENPOTTER_TRANSPORT").as_deref() == Ok("http");
 
+    let transport = if wants_http {
+        Transport::Http
+    } else {
+        Transport::Stdio
+    };
     if print_report {
-        run_print_startup_report();
+        run_print_startup_report(transport);
     }
     if wants_http {
         run_http(catalog_path.as_deref());
@@ -105,8 +114,8 @@ fn main() {
     run_stdio(catalog_path.as_deref());
 }
 
-fn run_print_startup_report() {
-    let cfg = match StartupConfig::from_env(Transport::Http) {
+fn run_print_startup_report(transport: Transport) {
+    let cfg = match StartupConfig::from_env(transport) {
         Ok(c) => c,
         Err(e) => fatal(&e),
     };

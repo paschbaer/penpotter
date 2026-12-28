@@ -4,29 +4,46 @@
 //!
 //! Failure mapping:\n//! - a timeout becomes [`TransportError::Timeout`] (retryable upstream),
 //! - any other transport failure becomes [`TransportError::Unavailable`],
-//! - a 2xx answer with an undecodable body becomes
-//!   [`TransportError::Protocol`]; a non-2xx body is kept as a string so the
-//!   response mapper can report the excerpt.
+//! - an invalid token header becomes [`TransportError::Protocol`] (a
+//!   configuration defect, never reported as an unreachable host),
+//! - a response body above [`MAX_RESPONSE_BYTES`] becomes
+//!   [`TransportError::TooLarge`],
+//! - a 2xx answer with an undecodable body becomes [`TransportError::Protocol`];
+//!   a non-2xx body is kept as a string so the response mapper can report the
+//!   excerpt.
+//!
+//! Redirects are not followed: this port speaks a JSON-RPC `POST`, and a 3xx
+//! would silently turn it into a bodyless `GET`.
 
+use std::io::Read;
 use std::time::Duration;
 
 use reqwest::blocking::Client;
 use reqwest::header::{HeaderValue, AUTHORIZATION, CONTENT_TYPE};
+use reqwest::redirect::Policy;
 use serde_json::Value;
 
 use crate::transport::{PenpotHttp, PenpotRequest, PenpotResponse, TransportError};
 
 /// Timeout applied when the caller does not configure one.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Lower bound of a configured timeout.
+pub const MIN_TIMEOUT: Duration = Duration::from_millis(100);
+/// Upper bound of a configured timeout.
+pub const MAX_TIMEOUT: Duration = Duration::from_millis(120_000);
+/// Maximum response body size read from Penpot.
+pub const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 /// Environment variable overriding the per-request timeout (milliseconds).
 pub const TIMEOUT_ENV: &str = "PENPOTTER_PENPOT_TIMEOUT_MS";
 
-/// Resolves the timeout: a positive number of milliseconds wins, anything
-/// else (absent, blank, unparsable, zero) falls back to [`DEFAULT_TIMEOUT`].
+/// Resolves the timeout: a positive number of milliseconds wins, clamped to
+/// [`MIN_TIMEOUT`]..=[`MAX_TIMEOUT`]; anything else (absent, blank, unparsable,
+/// zero) falls back to [`DEFAULT_TIMEOUT`].
 pub fn resolve_timeout(raw: Option<&str>) -> Duration {
     raw.and_then(|value| value.trim().parse::<u64>().ok())
         .filter(|ms| *ms > 0)
         .map(Duration::from_millis)
+        .map(|timeout| timeout.clamp(MIN_TIMEOUT, MAX_TIMEOUT))
         .unwrap_or(DEFAULT_TIMEOUT)
 }
 
@@ -53,6 +70,7 @@ impl ReqwestTransport {
     pub fn new(timeout: Duration) -> Result<Self, TransportError> {
         let client = Client::builder()
             .timeout(timeout)
+            .redirect(Policy::none())
             .build()
             .map_err(|error| TransportError::Unavailable(format!("http client: {error}")))?;
         Ok(Self { client })
@@ -66,11 +84,11 @@ impl ReqwestTransport {
 
 impl PenpotHttp for ReqwestTransport {
     fn post_json(&self, request: &PenpotRequest) -> Result<PenpotResponse, TransportError> {
-        let authorization =
-            HeaderValue::from_str(&format!("Token {}", request.token)).map_err(|error| {
-                TransportError::Unavailable(format!(
-                    "access token is not a valid header value: {error}"
-                ))
+        let authorization = HeaderValue::from_str(&format!("Token {}", request.token))
+            .map_err(|_| {
+                TransportError::Protocol(
+                    "access token is not a valid HTTP header value".to_string(),
+                )
             })?;
         let response = self
             .client
@@ -81,10 +99,27 @@ impl PenpotHttp for ReqwestTransport {
             .send()
             .map_err(|error| classify(&error))?;
         let status = response.status().as_u16();
-        let text = response.text().map_err(|error| classify(&error))?;
+        let bytes = read_capped(response)?;
+        let text = String::from_utf8_lossy(&bytes);
         let body = decode_body(status, &text)?;
         Ok(PenpotResponse { status, body })
     }
+}
+
+/// Reads the body up to [`MAX_RESPONSE_BYTES`]; one byte more than the limit
+/// proves the overflow without buffering the whole answer.
+fn read_capped(response: reqwest::blocking::Response) -> Result<Vec<u8>, TransportError> {
+    let mut bytes = Vec::new();
+    response
+        .take(MAX_RESPONSE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| TransportError::Unavailable(format!("reading response: {error}")))?;
+    if bytes.len() > MAX_RESPONSE_BYTES {
+        return Err(TransportError::TooLarge(format!(
+            "penpot response exceeds {MAX_RESPONSE_BYTES} bytes"
+        )));
+    }
+    Ok(bytes)
 }
 
 fn classify(error: &reqwest::Error) -> TransportError {

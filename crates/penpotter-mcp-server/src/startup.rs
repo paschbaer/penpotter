@@ -50,7 +50,8 @@ pub struct StartupConfig {
 }
 
 impl StartupConfig {
-    /// Pinned env resolution:\n    /// - `PENPOTTER_BIND_HOST`: default 127.0.0.1.
+    /// Pinned env resolution:
+    /// - `PENPOTTER_BIND_HOST`: default 127.0.0.1.
     /// - `PENPOTTER_ALLOW_NON_LOOPBACK`: operator opt-in (1/true) for a
     ///   non-loopback bind host; without it such a host is refused.
     /// - `PORT`: default 3003 (unparsable/empty/0 -> 3003).

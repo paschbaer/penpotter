@@ -4,9 +4,6 @@
 //! (`teamId`, `fileId`, …), Penpot expects kebab-case RPC parameters
 //! (`team-id`, `file-id`, …).
 
-use penpotter_core::PenpotterError;
-use serde_json::Value;
-
 /// The Penpot main-API commands this adapter exposes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PenpotCommand {
@@ -82,23 +79,6 @@ impl PenpotCommand {
         Self::ALL.into_iter().find(|c| c.tool_name() == name)
     }
 
-    /// True for commands that create, rename, duplicate or delete Penpot
-    /// objects.
-    pub fn mutates(self) -> bool {
-        matches!(
-            self,
-            PenpotCommand::CreateFile
-                | PenpotCommand::RenameFile
-                | PenpotCommand::DuplicateFile
-                | PenpotCommand::DeleteFile
-                | PenpotCommand::CreateProject
-                | PenpotCommand::RenameProject
-                | PenpotCommand::DeleteProject
-        )
-    }
 }
 
-/// Maps MCP arguments onto the kebab-case Penpot RPC body.
-pub fn build_body(command: PenpotCommand, args: &Value) -> Result<Value, PenpotterError> {
-    crate::body::build_body(command, args)
-}
+pub use crate::body::build_body;

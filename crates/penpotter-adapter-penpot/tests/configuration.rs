@@ -72,6 +72,16 @@ fn a_blank_token_is_a_configuration_error() {
 }
 
 #[test]
+fn a_token_with_control_characters_is_a_configuration_error() {
+    let error = PenpotConfig::from_lookup(|key| {
+        (key == TOKEN_ENV).then(|| "bad\ntoken".to_string())
+    })
+    .expect_err("control characters are rejected");
+    assert_eq!(error.code, ErrorCode::ConfigurationInvalid);
+    assert!(error.message.contains(TOKEN_ENV), "{}", error.message);
+}
+
+#[test]
 fn debug_output_never_contains_the_token() {
     let config = lookup(Some("super-secret-token"), None);
     let rendered = format!("{config:?}");

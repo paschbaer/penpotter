@@ -27,7 +27,7 @@ pub use config::{PenpotConfig, BASE_URL_ENV, DEFAULT_BASE_URL, TOKEN_ENV};
 pub use dispatcher::PenpotDispatcher;
 pub use reqwest_transport::{
     resolve_timeout, timeout_from_env, timeout_from_lookup, ReqwestTransport, DEFAULT_TIMEOUT,
-    TIMEOUT_ENV,
+    MAX_RESPONSE_BYTES, MAX_TIMEOUT, MIN_TIMEOUT, TIMEOUT_ENV,
 };
 pub use rpc::PenpotCommand;
 pub use transport::{

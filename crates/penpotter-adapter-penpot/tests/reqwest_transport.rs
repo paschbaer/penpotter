@@ -152,7 +152,7 @@ fn a_slow_answer_is_reported_as_a_timeout() {
 }
 
 #[test]
-fn a_token_that_cannot_be_a_header_value_fails_without_a_request() {
+fn a_token_that_cannot_be_a_header_value_is_a_protocol_error() {
     let transport = client(1_000);
     let req = PenpotRequest {
         url: "http://127.0.0.1:1/api/main/get-projects".to_string(),
@@ -163,7 +163,40 @@ fn a_token_that_cannot_be_a_header_value_fails_without_a_request() {
     let error = transport.post_json(&req).expect_err("invalid header value");
 
     assert!(
-        matches!(error, TransportError::Unavailable(_)),
-        "expected Unavailable, got {error:?}"
+        matches!(error, TransportError::Protocol(_)),
+        "expected Protocol, got {error:?}"
+    );
+}
+
+#[test]
+fn a_redirect_is_not_followed_and_keeps_its_status() {
+    let server = one_shot(
+        "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            .to_string(),
+        Duration::ZERO,
+    );
+
+    let response = client(5_000)
+        .post_json(&request(server.addr))
+        .expect("a 3xx answer is not a transport failure");
+
+    assert_eq!(response.status, 302);
+    assert_eq!(response.body, Value::Null);
+}
+
+#[test]
+fn a_response_above_the_size_limit_is_rejected() {
+    use penpotter_adapter_penpot::MAX_RESPONSE_BYTES;
+
+    let body = format!("\"{}\"", "x".repeat(MAX_RESPONSE_BYTES));
+    let server = one_shot(http_response("200 OK", &body), Duration::ZERO);
+
+    let error = client(5_000)
+        .post_json(&request(server.addr))
+        .expect_err("oversized body");
+
+    assert!(
+        matches!(error, TransportError::TooLarge(_)),
+        "expected TooLarge, got {error:?}"
     );
 }

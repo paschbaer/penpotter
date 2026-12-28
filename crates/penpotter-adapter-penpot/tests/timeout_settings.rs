@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use penpotter_adapter_penpot::{
-    resolve_timeout, timeout_from_lookup, DEFAULT_TIMEOUT, TIMEOUT_ENV,
+    resolve_timeout, timeout_from_lookup, DEFAULT_TIMEOUT, MAX_TIMEOUT, MIN_TIMEOUT, TIMEOUT_ENV,
 };
 
 #[test]
@@ -22,6 +22,13 @@ fn blank_unparsable_and_zero_fall_back_to_the_default() {
     for raw in [Some(""), Some("   "), Some("abc"), Some("0"), Some("-5")] {
         assert_eq!(resolve_timeout(raw), DEFAULT_TIMEOUT, "raw: {raw:?}");
     }
+}
+
+#[test]
+fn a_configured_timeout_is_clamped_to_the_documented_range() {
+    assert_eq!(resolve_timeout(Some("1")), MIN_TIMEOUT);
+    assert_eq!(resolve_timeout(Some("300000000")), MAX_TIMEOUT);
+    assert_eq!(resolve_timeout(Some("120000")), MAX_TIMEOUT);
 }
 
 #[test]

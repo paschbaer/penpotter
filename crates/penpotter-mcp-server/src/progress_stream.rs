@@ -1,13 +1,13 @@
 //! Streamable-HTTP progress plumbing.
 //!
-//! The engine projects gate progress into [`ProgressEvent`]s; this module is
-//! the transport side: it turns them into JSON-RPC `notifications/progress`
-//! payloads, queues them on a bounded channel (best-effort, drop on overflow)
-//! and remembers the last frame so the SSE response can repeat it as a
-//! heartbeat while a single gate runs long.
+//! A tool dispatcher emits [`ProgressEvent`]s; this module is the transport
+//! side: it turns them into JSON-RPC `notifications/progress` payloads,
+//! queues them on a bounded channel (best-effort, drop on overflow) and
+//! remembers the last frame so the SSE response can repeat it as a
+//! heartbeat while a single tool call runs long.
 //!
 //! Deliberately out of scope: HTTP/SSE framing (the caller wraps each payload
-//! in an `event: message` frame) and any engine coupling — the sink is
+//! in an `event: message` frame) and any dispatcher coupling — the sink is
 //! installed once per request and dies with the dispatch.
 
 use std::sync::{Arc, Mutex};
@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc;
 
 /// Bounded queue depth: progress is best-effort, a slow client must never
-/// block the gate run.
+/// block the tool call.
 pub const CHANNEL_CAPACITY: usize = 8;
 
 /// The consumer side of one request's progress queue.

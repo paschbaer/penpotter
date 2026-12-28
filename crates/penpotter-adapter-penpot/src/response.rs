@@ -48,6 +48,9 @@ pub fn from_transport_error(error: TransportError) -> PenpotterError {
         TransportError::Protocol(reason) => {
             PenpotterError::new(ErrorCode::UpstreamFailed, reason, false)
         }
+        TransportError::TooLarge(reason) => {
+            PenpotterError::new(ErrorCode::UpstreamFailed, reason, false)
+        }
     }
 }
 

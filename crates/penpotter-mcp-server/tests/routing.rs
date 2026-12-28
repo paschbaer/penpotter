@@ -52,7 +52,7 @@ fn a_penpot_tool_is_forwarded_to_the_backend_dispatcher() {
 }
 
 #[test]
-fn an_unrouted_tool_also_reaches_the_backend_which_answers_tool_not_found() {
+fn a_tool_name_outside_the_identity_list_is_still_forwarded_to_the_backend() {
     let response = call_tool("no_such_tool");
     assert_eq!(response["result"]["content"][0]["text"], json!("backend"));
 }

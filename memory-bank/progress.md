@@ -2,8 +2,8 @@
 
 ## Overall Status
 
-**Phase:** P2 complete; P1 review follow-ups closed; no open tasks on this
-branch except the deferred items below.
+**Phase:** P2 reviewed and fixed (guidance session
+`session-180d0886-369e-4316-8085-c8ea6cbd663b`); completion record in progress.
 
 ## Completed
 
@@ -13,22 +13,18 @@ branch except the deferred items below.
       (stdio, streamable HTTP, legacy HTTP+SSE), startup env contract, frozen
       catalog, `penpotter_info` stub tool.
 - [x] P1 independent review (18 findings, none high/critical) and the fix round.
-- [x] P2: `penpotter-adapter-penpot` — RPC catalog, argument mapping,
-      response/error mapping, config resolution, `PenpotDispatcher`,
-      `RoutingDispatcher` in the server crate.
-- [x] Real HTTPS transport: `ReqwestTransport` (blocking reqwest + rustls) wired
-      at the composition root, `UnavailableTransport` kept as fallback.
-- [x] Penpot env contract: `PENPOTTER_PENPOT_TOKEN`, `PENPOTTER_PENPOT_BASE_URL`
-      and `PENPOTTER_PENPOT_TIMEOUT_MS` in the startup env inventory, the pinned
-      fixture and README.
-- [x] 8 additional RPCs: get-teams, create/rename/delete project,
-      create/rename/duplicate/delete file — catalog now 13 tools, adapter test
-      keeps catalog and `PenpotCommand::ALL` in sync.
-- [x] Remaining P1 review lows closed: uniform `-32600` frame validation,
-      ` (retryable)` projection, unused catalog helpers removed, transport
-      surface tests (`DELETE /mcp`, `mcp-session-id`).
-- [x] End-to-end test of the composed binary over stdio against a loopback
-      fake Penpot endpoint.
+- [x] P2: `penpotter-adapter-penpot` — 12 Penpot RPCs, argument/response
+      mapping, `PenpotConfig`, `ReqwestTransport`, `PenpotDispatcher`,
+      `RoutingDispatcher`, catalog extended to 13 tools.
+- [x] P2 independent review (18 findings, no critical/high) and the fix round:
+      bounded response read, redacted `PenpotRequest` Debug, token validation at
+      config time (`contract.configuration_invalid`), redirects disabled,
+      timeout clamp 100-120000 ms, blank `searchTerm` treated as absent, dead
+      `mutates()`/wrapper removed, stronger mapping tests, catalog/mapper drift
+      guard, token-redaction tests, `sse_primitives.rs` split into
+      `sse_audit.rs`/`sse_session.rs`/`sse_registry.rs`, doc hygiene, `-32600`
+      id echo unified across transports, startup report derives its transport,
+      `--transport` rejects unknown values.
 
 ## In Progress
 
@@ -43,30 +39,31 @@ branch except the deferred items below.
 
 ## Known Issues
 
-- `gitnexus-reindex` failed in the P1 completion gate; no index for this
-  workspace yet.
+- `penpot_duplicate_file` sends only `file-id`; the Penpot endpoint docs list no
+  parameter schema, so a required `name` cannot be ruled out (tracked as
+  F-P2-1 in `remaining-work-plan.md`).
+- `arch-gate` stays `required: false`; `gitnexus-reindex` failed in both
+  sessions and no index exists for this workspace.
 - Connecting to a closed loopback port is reported as a timeout on this
-  machine (the firewall drops instead of refusing), so that case cannot be
-  asserted as `Unavailable` in tests.
-- `rename-file`, `rename-project`, `duplicate-file` and the delete commands are
-  mapped from the endpoint docs; their exact request fields still need a
-  live-instance confirmation.
+  machine (the firewall drops instead of refusing), so that transport branch is
+  covered through the invalid-header case instead.
 
 ## Milestones
 
 ### Milestone 1: Protocol scaffold (P1)
 
-**Status:** Completed — clippy `-D warnings` clean.
+**Status:** Completed — 79 tests green, clippy `-D warnings` clean.
 
 ### Milestone 2: Penpot REST adapter (P2)
 
-**Status:** Completed — 139 tests green, clippy `-D warnings` clean.
+**Status:** Completed — 149 tests green, clippy `-D warnings` clean.
 
 ## Change Log
 
 - 2026-12-28: P1 implemented in a plain guidance workflow, review findings
   fixed in a follow-up commit.
 - 2026-12-28: P2 adapter mapping layer, catalog extension, routing dispatcher.
-- 2026-12-28: P2 HTTPS transport (reqwest), env inventory extension.
-- 2026-12-28: P2 write RPCs, team listing, `PENPOTTER_PENPOT_TIMEOUT_MS`.
-- 2026-12-28: P1 review lows closed, end-to-end binary test added.
+- 2026-12-28: P2 HTTP transport, write RPCs, timeout, P1-low fixes, end-to-end
+  test.
+- 2026-12-28: P2 close-out workflow: independent review, medium findings fixed
+  in a second commit, verification and completion evidence.

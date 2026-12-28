@@ -17,10 +17,11 @@ crates/
 Crate direction: `penpotter-mcp-server` (composition root) → `penpotter-core`
 (ports) and `penpotter-adapter-penpot` (adapter) → `penpotter-core`. The adapter
 never opens a socket in its mapping code: the HTTP client sits behind the
-`PenpotHttp` port. `ReqwestTransport` (blocking reqwest, rustls, 30 s timeout,
-overridable) is the wired implementation; the composition root falls back to
-`UnavailableTransport` (which reports `upstream.transport_unavailable`) when the
-client cannot be constructed.
+`PenpotHttp` port. `ReqwestTransport` (blocking reqwest, rustls, 30 s default
+timeout, redirects disabled, response capped at 8 MiB) is the wired
+implementation; the composition root falls back to `UnavailableTransport`
+(which reports `upstream.transport_unavailable`) when the client cannot be
+constructed.
 
 ## Tools
 
@@ -44,18 +45,26 @@ Each Penpot tool posts to `<base>/api/main/<rpc>` with a kebab-case JSON body
 (`team-id`, `file-id`, `project-id`, `search-term`, `is-shared`) and the
 `Authorization: Token <token>` header. Unknown arguments are rejected with
 `contract.invalid_arguments`; a `name` must be 1-250 characters (Penpot's own
-`name` schema). The seven `penpot_create_*` / `penpot_rename_*` /
-`penpot_duplicate_*` / `penpot_delete_*` tools mutate Penpot state; the
-remaining tools are reads. A successful answer is returned verbatim as JSON
-text. Errors map onto contract codes: `upstream.unauthorized` (401/403),
-`upstream.error` (other non-2xx; 5xx, 429 and transport timeouts are
-retryable — such tool-result texts end with ` (retryable)`), `upstream.transport_unavailable` (host unreachable or no client),
-`contract.configuration_missing` (no token).
+`name` schema); a blank optional `searchTerm` counts as absent. The seven
+`penpot_create_*` / `penpot_rename_*` / `penpot_duplicate_*` /
+`penpot_delete_*` tools mutate Penpot state; the remaining tools are reads. A
+successful answer is returned verbatim as JSON text.
 
-The frozen catalog lives in `test-fixtures/tool-catalog.json` and is embedded at
-compile time (`registration::CATALOG_JSON`); a drift test asserts both copies
-are byte-equal, and an adapter test asserts the catalog names equal
-`PenpotCommand::ALL` plus `penpotter_info`.
+Errors map onto contract codes: `upstream.unauthorized` (401/403),
+`upstream.error` (other non-2xx, non-JSON success bodies, oversized or
+redirected answers; 5xx, 429 and transport timeouts are retryable — such
+tool-result texts end with ` (retryable)`), `upstream.transport_unavailable`
+(host unreachable or no client), `contract.configuration_missing` (no token) and
+`contract.configuration_invalid` (a token that cannot be sent in an HTTP
+header).
+
+The frozen catalog lives in `test-fixtures/tool-catalog.json` and is the same
+file the server embeds at compile time (`registration::CATALOG_JSON`), so the
+served `tools/list` projection *is* the published fixture. Tests assert the
+served projection equals the fixture, that the catalog names equal
+`PenpotCommand::ALL` plus `penpotter_info`, and that each advertised
+`inputSchema` matches what the argument mapper accepts (properties, required
+keys, `name` limits).
 
 ## Transports
 
@@ -74,6 +83,9 @@ are byte-equal, and an adapter test asserts the catalog names equal
   acknowledges JSON-RPC messages whose answers arrive on that stream; session
   count, idle timeout and lifetime are bounded.
 
+`--transport` accepts `http` or `stdio`; any other value is a fatal startup
+error.
+
 Bearer auth: set `PENPOTTER_AUTH_TOKEN` and every HTTP endpoint requires
 `Authorization: Bearer <token>` (timing-safe digest compare).
 
@@ -81,9 +93,9 @@ Bearer auth: set `PENPOTTER_AUTH_TOKEN` and every HTTP endpoint requires
 
 | Variable | Default | Role |
 |---|---|---|
-| `PENPOTTER_PENPOT_TOKEN` | unset | Penpot access token (`Authorization: Token …`); required for every `penpot_*` call |
+| `PENPOTTER_PENPOT_TOKEN` | unset | Penpot access token (`Authorization: Token …`); required for every `penpot_*` call; ASCII without spaces/control characters |
 | `PENPOTTER_PENPOT_BASE_URL` | `https://design.penpot.app` | Penpot origin override |
-| `PENPOTTER_PENPOT_TIMEOUT_MS` | `30000` | Penpot HTTP request timeout in milliseconds (positive number wins) |
+| `PENPOTTER_PENPOT_TIMEOUT_MS` | `30000` | Penpot HTTP request timeout in milliseconds; a positive number wins, clamped to 100-120000 ms |
 | `PENPOTTER_BIND_HOST` | `127.0.0.1` | bind host; a non-loopback host is refused unless opted in |
 | `PENPOTTER_ALLOW_NON_LOOPBACK` | unset | operator opt-in (`1`/`true`) for a non-loopback bind host (containers) |
 | `PORT` | `3003` | HTTP listen port |
@@ -100,8 +112,13 @@ The resolved bind host must be loopback (fail-closed): `0.0.0.0` or any other
 host is refused unless `PENPOTTER_ALLOW_NON_LOOPBACK=1` is set; with the opt-in
 the assertion is skipped and the report shows `loopbackAssert: false`.
 
+**Breaking change:** before this release, setting `PENPOTTER_BIND_HOST` alone
+skipped the loopback assertion. Container deployments that relied on that must
+now also set `PENPOTTER_ALLOW_NON_LOOPBACK=1`.
+
 `--print-startup-report` prints the startup report (transport, endpoints, bind,
-keep-alive, ready line, health payload, env inventory); the pinned copy lives in
+keep-alive, ready line, health payload, env inventory) using the transport that
+was actually selected; the pinned copy lives in
 `crates/penpotter-mcp-server/tests/compat/startup-report.json`.
 
 ## Build and test

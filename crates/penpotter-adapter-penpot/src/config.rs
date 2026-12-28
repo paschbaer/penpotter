@@ -49,6 +49,16 @@ impl PenpotConfig {
                 false,
             ));
         }
+        if !token.chars().all(|c| c.is_ascii_graphic()) {
+            return Err(PenpotterError::new(
+                ErrorCode::ConfigurationInvalid,
+                format!(
+                    "{TOKEN_ENV} contains characters that cannot be sent in an \
+                     Authorization header"
+                ),
+                false,
+            ));
+        }
         Ok(Self::new(base_url, token))
     }
 

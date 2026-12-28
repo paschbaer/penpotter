@@ -220,19 +220,46 @@ fn a_missing_name_is_rejected_for_rename_commands() {
     assert!(http.calls().is_empty());
 }
 
+/// One valid argument set per command, so the name round-trip is proven all
+/// the way to the recorded RPC request.
+fn valid_arguments(command: penpotter_adapter_penpot::PenpotCommand) -> Value {
+    use penpotter_adapter_penpot::PenpotCommand as C;
+    match command {
+        C::GetFile | C::DuplicateFile | C::DeleteFile => json!({"fileId": "file-1"}),
+        C::GetProjectFiles | C::DeleteProject => json!({"projectId": "project-1"}),
+        C::GetProjects => json!({"teamId": "team-1"}),
+        C::GetTeams => json!({}),
+        C::SearchFiles => json!({"teamId": "team-1", "searchTerm": "landing"}),
+        C::CreateFile => json!({"projectId": "project-1", "name": "Landing page"}),
+        C::RenameFile => json!({"fileId": "file-1", "name": "Renamed"}),
+        C::CreateProject => json!({"teamId": "team-1", "name": "Design"}),
+        C::RenameProject => json!({"projectId": "project-1", "name": "Renamed"}),
+    }
+}
+
 #[test]
-fn every_command_is_dispatched_under_its_tool_name() {
+fn every_command_reaches_its_rpc_endpoint() {
     use penpotter_adapter_penpot::PenpotCommand;
 
     for command in PenpotCommand::ALL {
         let http = Arc::new(RecordingHttp::ok(json!({})));
-        let dispatcher = support::dispatcher(http);
-        let result = dispatcher.call(command.tool_name(), &json!({}), &json!({}), None);
-        let text = support::text_of(&result);
+        let dispatcher = support::dispatcher(Arc::clone(&http));
+
+        let result = dispatcher.call(command.tool_name(), &valid_arguments(command), &json!({}), None);
+
         assert!(
-            !text.contains("contract.unsupported_function"),
-            "{} is not wired: {text}",
-            command.tool_name()
+            !support::is_error(&result),
+            "{} was rejected: {}",
+            command.tool_name(),
+            support::text_of(&result)
+        );
+        let calls = http.calls();
+        assert_eq!(calls.len(), 1, "{} made no request", command.tool_name());
+        assert!(
+            calls[0].url.ends_with(&format!("/api/main/{}", command.rpc_name())),
+            "{} posted to {}",
+            command.tool_name(),
+            calls[0].url
         );
     }
 }

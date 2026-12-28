@@ -7,11 +7,22 @@
 use serde_json::Value;
 
 /// One Penpot RPC request: the resolved URL, the access token and the body.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct PenpotRequest {
     pub url: String,
     pub token: String,
     pub body: Value,
+}
+
+impl std::fmt::Debug for PenpotRequest {
+    /// The access token never appears in diagnostics.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PenpotRequest")
+            .field("url", &self.url)
+            .field("token", &"<redacted>")
+            .field("body", &self.body)
+            .finish()
+    }
 }
 
 /// One Penpot response: the HTTP status and the decoded JSON body.
@@ -30,6 +41,8 @@ pub enum TransportError {
     Timeout(String),
     /// The response could not be decoded.
     Protocol(String),
+    /// The response body exceeded the configured size limit.
+    TooLarge(String),
 }
 
 impl std::fmt::Display for TransportError {
@@ -38,6 +51,7 @@ impl std::fmt::Display for TransportError {
             TransportError::Unavailable(reason) => write!(f, "transport unavailable: {reason}"),
             TransportError::Timeout(reason) => write!(f, "transport timeout: {reason}"),
             TransportError::Protocol(reason) => write!(f, "transport protocol error: {reason}"),
+            TransportError::TooLarge(reason) => write!(f, "transport response too large: {reason}"),
         }
     }
 }

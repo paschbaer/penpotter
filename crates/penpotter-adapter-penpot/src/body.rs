@@ -150,10 +150,11 @@ fn optional_string(
 ) -> Result<Option<String>, PenpotterError> {
     match map.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(value)) if !value.trim().is_empty() => Ok(Some(value.clone())),
+        Some(Value::String(value)) if value.trim().is_empty() => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value.clone())),
         Some(_) => Err(invalid(
             command,
-            &format!("argument {key} must be a non-empty string"),
+            &format!("argument {key} must be a string"),
         )),
     }
 }
