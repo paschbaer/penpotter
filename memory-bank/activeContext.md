@@ -43,7 +43,7 @@ RPCs are mapped so a saved version can be listed, previewed and restored.
   the answer is requested as JSON.
 - Frozen catalog (`test-fixtures/tool-catalog.json`) lists 18 tools:
   `penpotter_info`, 12 RPC tools, 5 shape tools.
-- Tests: 218 green, `clippy -D warnings` clean.
+- Tests: 217 green, `clippy -D warnings` clean.
 
 ## Live findings (design.penpot.app, 2026-12-28)
 
@@ -103,9 +103,22 @@ RPCs are mapped so a saved version can be listed, previewed and restored.
   Transit-encoded `update-file` bodies; `penpot_set_shape_geometry` supports
   unrotated leaf shapes only (rotated shapes and containers are rejected).
 
+## Review outcome (2026-12-28, independent Review Agent)
+
+VERDICT: APPROVED — 0 unresolved HIGH/CRITICAL findings. Ten findings were
+raised: the five documentation/metadata ones were fixed before the merge
+(F-P7-6 README flag-style CLI, F-P7-7 `geometry.rs` header, F-P7-8 memory-bank
+contradictions, F-P7-9 merged doc comment, F-P7-10 placeholder test) and the
+five technical ones are tracked as open follow-ups in
+`remaining-work-plan.md` (F-P7-1 cross-page frame in `penpot_create_rect`,
+F-P7-2 malformed `get-file` mapped to `invalid_arguments`, F-P7-3 drift guard
+skips the shape tools, F-P7-4 `transit::string` unused / `uuid` unvalidated,
+F-P7-5 geometry schema admits a no-op call).
+
 ## Next Actions
 
-1. Prepare the branch for review (Review Agent) and merge into `develop`.
+1. Handle the open review follow-ups F-P7-1 … F-P7-5 (trigger points in
+   `remaining-work-plan.md`).
 2. `arch-gate` stays `required: false` until a GitNexus index exists.
 
 ## Open Questions

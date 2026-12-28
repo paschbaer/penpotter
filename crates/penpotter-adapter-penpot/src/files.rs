@@ -200,7 +200,7 @@ pub fn find_shape(file: &Value, shape_id: &str) -> Option<ShapeRef> {
     None
 }
 
-/// A `mod-obj` change: one `set` operation on one attribute of one shape./// Attribute inventory of the first shape of each requested type: which keys
+/// Attribute inventory of the first shape of each requested type: which keys
 /// a shape of that type carries, with their JSON types. Used to learn the
 /// object schema an `add-obj` change has to supply, without dumping shapes.
 pub fn shape_keys_lines(file: &Value, kinds: &[&str]) -> Vec<String> {

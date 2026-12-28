@@ -174,28 +174,28 @@ PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike read <file-id>
 PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike rename <file-id> "Spike Rectangle"
 ```
 
-`--inspect --file <id>` dumps the structure inventory of a `get-file` answer
-(typed keys, first entries) and `--shapes --file <id>` lists the addressable
+`inspect <file-id>` dumps the structure inventory of a `get-file` answer
+(typed keys, first entries) and `shapes <file-id>` lists the addressable
 shapes (id, type, name, page). A live Penpot 2.17/2.20 answer carries the pages
 under `data.pagesIndex` (camelCase) and the page ids in `data.pages`; the parser
 accepts `pagesIndex`, `pages-index` and an array of page objects.
 
-`--probe` calls `get-teams` once per known path prefix (`/api/rpc/command/` and
+`probe` calls `get-teams` once per known path prefix (`/api/rpc/command/` and
 `/api/main/`) and prints the HTTP status, so a 404 immediately shows which route
-the deployment serves. `--file <id>` alone is read-only (revision, pages, first
-editable shape); `--rename` sends one `update-file` with a single `mod-obj`
+the deployment serves. `read <file-id>` alone is read-only (revision, pages, first
+editable shape); `rename <file-id> <name>` sends one `update-file` with a single `mod-obj`
 `set` operation and verifies the result by reading the file back.
 
-`--probe-shapes` sends the adapter's own candidate bodies with random UUIDs to
+`probe-shapes` sends the adapter's own candidate bodies with random UUIDs to
 every RPC (nothing can be found or modified) and reports whether Penpot's
-validation accepted the key set. `--inspect --file <id>` prints the structure
+validation accepted the key set. `inspect <file-id>` prints the structure
 inventory of a `get-file` answer (keys and types of top-level, `data`, and the
 first entry of every collection) — used when a deployment's answer shape
 differs from the expected one.
 
 Observed on design.penpot.app (2026-12-28): `data.pages` is an array of page
 **ids**, not of page objects, and the pages themselves live in another key; the
-parser therefore still distinguishes the shapes and `--inspect` names the key
+parser therefore still distinguishes the shapes and `inspect` names the key
 that carries the objects.
 
 ## RPC body keys (verified against a live instance)
@@ -234,12 +234,12 @@ PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe-rpcs
 PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe-shapes
 ```
 
-`--probe-shapes` sends identifiers that do not exist, so no call can find or
+`probe-shapes` sends identifiers that do not exist, so no call can find or
 modify anything; a line marked `BODY-SHAPE MISMATCH` means the adapter's key set
 still differs from what the instance validates. Every RPC body the adapter
 builds passed that validation on design.penpot.app (2026-12-28).
 
-`--probe-shapes <file-id>` additionally sends candidate `add-obj` changes to
+`probe-shapes <file-id>` additionally sends candidate `add-obj` changes to
 `update-file` for that file and prints Penpot's answer to each. **Point it at a
 scratch file only:** an accepted candidate bumps the file's revision (see the
 `add-obj` section below).

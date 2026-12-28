@@ -53,7 +53,8 @@ short record tags `rect`/`point` (F-P6-1 resolved).
       compact projections and read-back verification, `args.rs` (shared
       argument validation, `body.rs` refactored onto it), `change.rs` (the
       `get-file`/`update-file` session moved out of the spike), 4 new catalog
-      entries (17 tools), 8 tests in `tests/shape_tools.rs`.
+      entries (17 tools then; 18 with `penpot_set_shape_geometry`), 8 tests in
+      `tests/shape_tools.rs`.
 - [x] File history and F-P4-1: `history.rs` (`probe_history_rpcs`,
       `list_snapshots`, `inspect_snapshot`, `restore_snapshot_params`,
       `restore_snapshot`), 5 new spike subcommands (`probe-history`,
@@ -119,7 +120,7 @@ None.
 
 ### Milestone 3: Change protocol (P3)
 
-**Status:** In progress — 218 tests green, clippy clean; `mod-obj` and
+**Status:** In progress — 217 tests green, clippy clean; `mod-obj` and
 `add-obj`/`del-obj` proven live end to end on the scratch file; the five
 semantic shape tools (incl. geometry over Transit) are live verified there; the
 design file is restored from its history (snapshot revn 62).
@@ -152,17 +153,15 @@ design file is restored from its history (snapshot revn 62).
   `penpot_rename_shape`, `penpot_create_rect`) with compact projections,
   shared argument validation, 4 new catalog entries. Tests: 203 green, clippy
   clean.
-- 2026-12-28: live shape-tool run and geometry experiments; F-P6-1 (record-typed
-  `selrect`/`points` reject a JSON `mod-obj set`). Tests: 212 green.
-- 2026-12-28: Transit body for `update-file` (`transit.rs`), the short record
-  tags `rect`/`point` discovered via a Transit read, `penpot_set_shape_geometry`
-  live-verified on the scratch file (revn 79 → 83, `verified: true`); probes
-  moved to `probes.rs`. Tests: 218 green, clippy clean.
-- 2026-12-28: live shape-tool run on the scratch file (`add-rect`,
-  `rename-shape`) and geometry experiments: JSON `mod-obj` writes scalars but
-  not `selrect`/`points` (record-typed validation, F-P6-1). Tests: 212 green,
-  clippy clean.
 - 2026-12-28: file history (F-P4-1): `probe-history` named the snapshot RPCs
   (`restore-file-snapshot` exists, `restore-file-version` does not); the design
   file was restored to snapshot revn 62 (revn 68 → 69, HTTP 204). Tests: 211
   green, clippy clean.
+- 2026-12-28: live shape-tool run on the scratch file (`add-rect`,
+  `rename-shape`) and geometry experiments: JSON `mod-obj` writes scalars but
+  not `selrect`/`points` (record-typed validation, F-P6-1). Tests: 212 green,
+  clippy clean.
+- 2026-12-28: Transit body for `update-file` (`transit.rs`), the short record
+  tags `rect`/`point` discovered via a Transit read, `penpot_set_shape_geometry`
+  live-verified on the scratch file (revn 79 → 83, `verified: true`); probes
+  moved to `probes.rs`. Tests: 217 green, clippy clean.

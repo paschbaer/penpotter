@@ -229,11 +229,3 @@ fn a_transport_failure_is_reported_as_unavailable() {
     assert_eq!(error.code, ErrorCode::TransportUnavailable);
 }
 
-#[test]
-fn the_penpot_dispatcher_tool_path_is_unaffected() {
-    let http = Arc::new(RecordingHttp::ok(file(1, "Rectangle 1")));
-    let used = dispatcher(&http);
-    let _ = used;
-    // `PenpotHttp` stays object safe: the spike uses the same port.
-    let _port: &dyn PenpotHttp = http.as_ref();
-}

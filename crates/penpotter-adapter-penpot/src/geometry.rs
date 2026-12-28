@@ -5,13 +5,13 @@
 //! corner `points`. A `mod-obj` change only sets what it names — nothing is
 //! recomputed — so a move or a resize has to write all of them.
 //!
-//! Status: not wired into a tool yet. A JSON `mod-obj set` of `selrect` or
-//! `points` is rejected by Penpot (HTTP 500, code `assertion`, "invalid shape
-//! found"), because the stored geometry is typed as `Rect`/`Point` records and
-//! `app.common.geom.rect/rect?` is `(instance? Rect o)` — a plain JSON map
-//! never is. The scalars `x`/`y`/`width`/`height` are accepted but leave
-//! `selrect` and `points` stale. The frontend sends records over transit. See
-//! F-P6-1 in `memory-bank/remaining-work-plan.md` for the open options.
+//! A JSON `mod-obj set` cannot write `selrect` or `points` (HTTP 500, code
+//! `assertion`): Penpot types them as `Rect`/`Point` records (`rect?` is
+//! `(instance? Rect o)`), which only a Transit body with the short tags
+//! `["~#rect", ...]` and `["~#point", ...]` produces (see `crate::transit`).
+//! `penpot_set_shape_geometry` sends that Transit change: one `mod-obj` with
+//! the box, the `Rect` record and the four `Point` records; rotated shapes
+//! are rejected because their corners follow a transform.
 //!
 //! Convention of an unrotated shape, read back from a live `get-file` answer:
 //! `x`/`y`/`width`/`height` are the box in absolute page coordinates,
