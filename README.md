@@ -140,9 +140,9 @@ CARGO_PROFILE_DEV_DEBUG=0 ./tools/cargo-low.cmd clippy --workspace --all-targets
 alone (no browser, no plugin, no Penpot MCP bridge):
 
 ```bash
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --probe
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --file <file-id>
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --file <file-id> --rename "Spike Rectangle"
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike read <file-id>
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike rename <file-id> "Spike Rectangle"
 ```
 
 `--inspect --file <id>` dumps the structure inventory of a `get-file` answer
@@ -198,11 +198,11 @@ Probe modes of `penpotter-spike`:
 
 ```bash
 # which path prefix the deployment serves (read-only)
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --probe
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe
 # empty bodies: Penpot names the required parameters of every RPC (read-only)
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --probe-rpcs
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe-rpcs
 # the adapter's candidate bodies with random UUIDs: is the key set accepted?
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --probe-shapes
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe-shapes
 ```
 
 `--probe-shapes` sends identifiers that do not exist, so no call can find or
@@ -225,10 +225,10 @@ runner `penpotter-spike` uses it to prove the round trip end to end.
 
 ```bash
 # read-only: print revision, pages and the shape a change would address
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --file <file-id>
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike read <file-id>
 
 # write: rename one shape via one `mod-obj` change and verify by reading back
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --file <file-id> --rename "Spike Rectangle"
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike rename <file-id> "Spike Rectangle"
 ```
 
 The run is deliberately conservative: exactly one attribute (`name`) of one
@@ -254,10 +254,10 @@ instance: whether Penpot accepts the `mod-obj`/`set` shape as sent, and whether
   `get-projects` takes `team-id` (backend schema). `duplicate-file`,
   `delete-file`, `get-project-files`, `rename-project` and `delete-project`
   still send the kebab-case keys and are **unverified**.
-  `penpotter-spike --probe-rpcs` sends an empty body to every RPC and prints
+  `penpotter-spike probe-rpcs` sends an empty body to every RPC and prints
   Penpot's `params-validation` message, which names the required parameters —
   run it to settle the remaining keys.
 
 ```bash
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike --probe-rpcs
+PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe-rpcs
 ```

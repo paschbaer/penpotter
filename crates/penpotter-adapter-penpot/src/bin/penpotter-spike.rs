@@ -1,16 +1,14 @@
 //! Spike runner: proves from the command line that a Penpot file can be read
-//! and modified through `get-file` + `update-file` (change protocol) without a
-//! browser, a plugin or the Penpot MCP bridge.
+//! and modified through the RPC API alone (`get-file` → `update-file` → read
+//! back) — no browser, no plugin, no Penpot MCP bridge.
 //!
-//! Usage:\n//!   penpotter-spike --file <file-id> [--rename "<new shape name>"]
-//!   penpotter-spike --probe            (which RPC path prefix answers)
-//!   penpotter-spike --probe-rpcs       (empty bodies: which parameters are named as missing)
-//!   penpotter-spike --probe-shapes     (candidate bodies with random UUIDs: is the key set accepted)\n//!   penpotter-spike --inspect --file <file-id>  (structure inventory of the file answer)
+//! The CLI uses real positional subcommands (`probe`, `shapes`, `rename`, …)
+//! rather than flags, so a sandbox network allowlist (`program` + `subcommand`)
+//! can cover it without listing random argument values.
 //!
 //! Environment: `PENPOTTER_PENPOT_TOKEN` (required), `PENPOTTER_PENPOT_BASE_URL`
 //! (default https://design.penpot.app), `PENPOTTER_PENPOT_PATH_PREFIX`
 //! (default /api/rpc/command/), `PENPOTTER_PENPOT_TIMEOUT_MS`.
-//! Without `--rename` the run is read-only.
 
 use std::process::ExitCode;
 
@@ -19,69 +17,55 @@ use penpotter_adapter_penpot::spike;
 use penpotter_adapter_penpot::timeout_from_env;
 use penpotter_adapter_penpot::ReqwestTransport;
 
-fn usage() -> String {
-    "usage: penpotter-spike --file <file-id> [--rename <new-shape-name>] | --probe | --probe-rpcs | --probe-shapes | --inspect --file <file-id>"
-        .to_string()
+const USAGE: &str = "usage: penpotter-spike <command> [args]\n  \
+     probe                     which RPC path prefix answers\n  \
+     probe-rpcs                empty bodies: which parameters Penpot names as missing\n  \
+     probe-shapes              candidate bodies with random UUIDs (validation only)\n  \
+     inspect <file-id>         structure inventory of a get-file answer\n  \
+     shapes <file-id>          list addressable shapes\n  \
+     read <file-id>            revision, pages and the shape a change would address\n  \
+     rename <file-id> <name>   one mod-obj set(name) change plus read-back verification";
+
+/// What the caller asked for.
+#[derive(Debug)]
+enum Command {
+    Probe,
+    ProbeRpcs,
+    ProbeShapes,
+    Inspect(String),
+    Shapes(String),
+    Read(String),
+    Rename { file_id: String, name: String },
 }
 
-struct Args {
-    file_id: Option<String>,
-    rename_to: Option<String>,
-    probe: bool,
-    probe_rpcs: bool,
-    probe_shapes: bool,
-    inspect: bool,
-    shapes: bool,
-}
-
-fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
-    let mut file_id: Option<String> = None;
-    let mut rename_to: Option<String> = None;
-    let mut probe = false;
-    let mut probe_rpcs = false;
-    let mut probe_shapes = false;
-    let mut shapes = false;
-    let mut inspect = false;
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--probe" => probe = true,
-            "--probe-rpcs" => probe_rpcs = true,
-            "--probe-shapes" => probe_shapes = true,
-            "--shapes" => shapes = true,
-            "--inspect" => inspect = true,
-            "--file" => {
-                file_id = Some(args.next().ok_or_else(|| "--file needs a value".to_string())?);
-            }
-            "--rename" => {
-                rename_to = Some(
-                    args.next()
-                        .ok_or_else(|| "--rename needs a value".to_string())?,
-                );
-            }
-            "--help" | "-h" => return Err(usage()),
-            other => return Err(format!("unknown argument: {other}\n{}", usage())),
+fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
+    let command = args.next().ok_or_else(|| USAGE.to_string())?;
+    let mut rest = args;
+    match command.as_str() {
+        "probe" => Ok(Command::Probe),
+        "probe-rpcs" => Ok(Command::ProbeRpcs),
+        "probe-shapes" => Ok(Command::ProbeShapes),
+        "inspect" => Ok(Command::Inspect(need(&mut rest, "inspect <file-id>")?)),
+        "shapes" => Ok(Command::Shapes(need(&mut rest, "shapes <file-id>")?)),
+        "read" => Ok(Command::Read(need(&mut rest, "read <file-id>")?)),
+        "rename" => {
+            let file_id = need(&mut rest, "rename <file-id> <name>")?;
+            let name = need(&mut rest, "rename <file-id> <name>")?;
+            Ok(Command::Rename { file_id, name })
         }
+        "--help" | "-h" | "help" => Err(USAGE.to_string()),
+        other => Err(format!("unknown command: {other}\n{USAGE}")),
     }
-    if probe || probe_rpcs || probe_shapes || inspect || shapes {
-        return Ok(Args { file_id, rename_to, probe, probe_rpcs, probe_shapes, inspect, shapes });
-    }
-    match file_id {
-        Some(id) => Ok(Args {
-            file_id: Some(id),
-            rename_to,
-            probe,
-            probe_rpcs,
-            probe_shapes,
-            inspect,
-            shapes,
-        }),
-        None => Err(format!("missing --file (or --probe)\n{}", usage())),
-    }
+}
+
+fn need(args: &mut impl Iterator<Item = String>, shape: &str) -> Result<String, String> {
+    args.next()
+        .ok_or_else(|| format!("missing argument for `{shape}`\n{USAGE}"))
 }
 
 fn main() -> ExitCode {
-    let args = match parse_args(std::env::args().skip(1)) {
-        Ok(parsed) => parsed,
+    let command = match parse_args(std::env::args().skip(1)) {
+        Ok(command) => command,
         Err(message) => {
             eprintln!("{message}");
             return ExitCode::from(2);
@@ -101,55 +85,67 @@ fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    if args.probe {
-        println!("{}", spike::probe(&transport, &config));
-        return ExitCode::SUCCESS;
-    }
-    if args.probe_rpcs {
-        println!("{}", spike::probe_rpcs(&transport, &config));
-        return ExitCode::SUCCESS;
-    }
-    if args.probe_shapes {
-        println!("{}", spike::probe_shapes(&transport, &config));
-        return ExitCode::SUCCESS;
-    }
-    let file_id = args.file_id.unwrap_or_default();
-    if args.shapes {
-        if file_id.is_empty() {
-            eprintln!("--shapes needs --file");
-            return ExitCode::from(2);
+
+    let report = match &command {
+        Command::Probe => Ok(spike::probe(&transport, &config)),
+        Command::ProbeRpcs => Ok(spike::probe_rpcs(&transport, &config)),
+        Command::ProbeShapes => Ok(spike::probe_shapes(&transport, &config)),
+        Command::Inspect(file_id) => spike::inspect_file(&transport, &config, file_id),
+        Command::Shapes(file_id) => spike::list_shapes(&transport, &config, file_id),
+        Command::Read(file_id) => spike::run(&transport, &config, file_id, None),
+        Command::Rename { file_id, name } => {
+            spike::run(&transport, &config, file_id, Some(name.as_str()))
         }
-        return match spike::list_shapes(&transport, &config, &file_id) {
-            Ok(report) => {
-                println!("{report}");
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
-                eprintln!("{error}");
-                ExitCode::FAILURE
-            }
-        };
-    }
-    if args.inspect {
-        return match spike::inspect_file(&transport, &config, &file_id) {
-            Ok(report) => {
-                println!("{report}");
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
-                eprintln!("{}", error.text());
-                ExitCode::from(1)
-            }
-        };
-    }
-    match spike::run(&transport, &config, &file_id, args.rename_to.as_deref()) {
-        Ok(report) => {
-            println!("{report}");
+    };
+    match report {
+        Ok(text) => {
+            println!("{text}");
             ExitCode::SUCCESS
         }
         Err(error) => {
             eprintln!("{}", error.text());
             ExitCode::from(1)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<Command, String> {
+        parse_args(args.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn each_subcommand_maps_onto_its_command() {
+        assert!(matches!(parse(&["probe"]), Ok(Command::Probe)));
+        assert!(matches!(parse(&["probe-rpcs"]), Ok(Command::ProbeRpcs)));
+        assert!(matches!(parse(&["probe-shapes"]), Ok(Command::ProbeShapes)));
+        assert!(matches!(parse(&["inspect", "f-1"]), Ok(Command::Inspect(id)) if id == "f-1"));
+        assert!(matches!(parse(&["shapes", "f-1"]), Ok(Command::Shapes(id)) if id == "f-1"));
+        assert!(matches!(parse(&["read", "f-1"]), Ok(Command::Read(id)) if id == "f-1"));
+        assert!(matches!(
+            parse(&["rename", "f-1", "Spike Rectangle"]),
+            Ok(Command::Rename { file_id, name }) if file_id == "f-1" && name == "Spike Rectangle"
+        ));
+    }
+
+    #[test]
+    fn a_missing_argument_names_the_expected_shape() {
+        let error = parse(&["rename", "f-1"]).expect_err("name is required");
+        assert!(error.contains("rename <file-id> <name>"), "{error}");
+        let error = parse(&["shapes"]).expect_err("file id is required");
+        assert!(error.contains("shapes <file-id>"), "{error}");
+    }
+
+    #[test]
+    fn an_unknown_command_or_no_command_prints_the_usage() {
+        assert!(parse(&["frobnicate"])
+            .expect_err("unknown")
+            .contains("unknown command"));
+        assert!(parse(&[])
+            .expect_err("no command")
+            .contains("usage: penpotter-spike"));
     }
 }
