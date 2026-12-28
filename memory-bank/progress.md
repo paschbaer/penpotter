@@ -2,7 +2,8 @@
 
 ## Overall Status
 
-**Phase:** P2 complete (adapter mapping layer + real HTTPS transport).
+**Phase:** P2 complete (adapter mapping layer, HTTPS transport, write RPCs,
+timeout configuration).
 
 ## Completed
 
@@ -12,16 +13,19 @@
       (stdio, streamable HTTP, legacy HTTP+SSE), startup env contract, frozen
       catalog, `penpotter_info` stub tool.
 - [x] P1 independent review (18 findings, none high/critical) and the fix round.
-- [x] P2: `penpotter-adapter-penpot` — RPC catalog (get-file,
-      get-project-files, get-projects, search-files), argument mapping,
+- [x] P2: `penpotter-adapter-penpot` — RPC catalog, argument mapping,
       response/error mapping, config resolution, `PenpotDispatcher`,
-      `RoutingDispatcher` in the server crate, catalog extended with 4 tools.
-- [x] Real HTTPS transport: `ReqwestTransport` (blocking reqwest + rustls,
-      30 s timeout) wired at the composition root, `UnavailableTransport` kept
-      as fallback; loopback request/response tests cover token header, error
-      bodies, non-JSON answers, empty bodies and timeouts.
-- [x] `PENPOTTER_PENPOT_TOKEN` / `PENPOTTER_PENPOT_BASE_URL` added to the
-      startup env inventory and the pinned fixture.
+      `RoutingDispatcher` in the server crate.
+- [x] Real HTTPS transport: `ReqwestTransport` (blocking reqwest + rustls) wired
+      at the composition root, `UnavailableTransport` kept as fallback; loopback
+      request/response tests cover token header, error bodies, non-JSON answers,
+      empty bodies and timeouts.
+- [x] Penpot env contract: `PENPOTTER_PENPOT_TOKEN`, `PENPOTTER_PENPOT_BASE_URL`
+      and `PENPOTTER_PENPOT_TIMEOUT_MS` in the startup env inventory, the pinned
+      fixture and README.
+- [x] 8 additional RPCs: get-teams, create/rename/delete project,
+      create/rename/duplicate/delete file — catalog now 13 tools, adapter test
+      keeps catalog and `PenpotCommand::ALL` in sync.
 
 ## In Progress
 
@@ -29,9 +33,10 @@
 
 ## Planned
 
-- [ ] Further Penpot RPCs (writes, teams) as the catalog grows.
+- [ ] Live smoke test of the write RPCs against a Penpot instance.
+- [ ] Team operations (invitations, members, update-team) once their request
+      schemas are confirmed.
 - [ ] Re-enable `arch-gate` once the workspace is GitNexus-indexed.
-- [ ] Optional `PENPOTTER_PENPOT_TIMEOUT_MS` override.
 
 ## Known Issues
 
@@ -40,16 +45,19 @@
 - Connecting to a closed loopback port is reported as a timeout on this
   machine (the firewall drops instead of refusing), so that case cannot be
   asserted as `Unavailable` in tests.
+- `rename-file`, `rename-project`, `duplicate-file` and the delete commands are
+  mapped from the endpoint docs; their exact request fields still need a
+  live-instance confirmation.
 
 ## Milestones
 
 ### Milestone 1: Protocol scaffold (P1)
 
-**Status:** Completed — 79 tests green, clippy `-D warnings` clean.
+**Status:** Completed — clippy `-D warnings` clean.
 
 ### Milestone 2: Penpot REST adapter (P2)
 
-**Status:** Completed — 116 tests green, clippy `-D warnings` clean.
+**Status:** Completed — 133 tests green, clippy `-D warnings` clean.
 
 ## Change Log
 
@@ -57,3 +65,4 @@
   fixed in a follow-up commit.
 - 2026-12-28: P2 adapter mapping layer, catalog extension, routing dispatcher.
 - 2026-12-28: P2 HTTPS transport (reqwest), env inventory extension.
+- 2026-12-28: P2 write RPCs, team listing, `PENPOTTER_PENPOT_TIMEOUT_MS`.

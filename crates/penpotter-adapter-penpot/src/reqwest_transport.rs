@@ -18,6 +18,30 @@ use crate::transport::{PenpotHttp, PenpotRequest, PenpotResponse, TransportError
 
 /// Timeout applied when the caller does not configure one.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+/// Environment variable overriding the per-request timeout (milliseconds).
+pub const TIMEOUT_ENV: &str = "PENPOTTER_PENPOT_TIMEOUT_MS";
+
+/// Resolves the timeout: a positive number of milliseconds wins, anything
+/// else (absent, blank, unparsable, zero) falls back to [`DEFAULT_TIMEOUT`].
+pub fn resolve_timeout(raw: Option<&str>) -> Duration {
+    raw.and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map(Duration::from_millis)
+        .unwrap_or(DEFAULT_TIMEOUT)
+}
+
+/// Resolves the timeout through an injected lookup (testable).
+pub fn timeout_from_lookup<F>(lookup: F) -> Duration
+where
+    F: Fn(&str) -> Option<String>,
+{
+    resolve_timeout(lookup(TIMEOUT_ENV).as_deref())
+}
+
+/// Resolves the timeout from the process environment.
+pub fn timeout_from_env() -> Duration {
+    timeout_from_lookup(|key| std::env::var(key).ok())
+}
 
 /// [`PenpotHttp`] implementation over blocking reqwest.
 pub struct ReqwestTransport {

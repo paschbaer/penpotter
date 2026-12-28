@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use penpotter_adapter_penpot::{
-    PenpotDispatcher, PenpotHttp, ReqwestTransport, UnavailableTransport,
+    timeout_from_env, PenpotDispatcher, PenpotHttp, ReqwestTransport, UnavailableTransport,
 };
 use penpotter_core::ToolDispatcher;
 use penpotter_mcp_server::http::{self, HttpState};
@@ -50,7 +50,7 @@ fn build_registry(catalog_path: Option<&str>) -> ToolRegistry {
 /// constructed the adapter falls back to a transport that reports the reason on
 /// every `penpot_*` call instead of failing the process.
 fn build_penpot_http() -> Arc<dyn PenpotHttp> {
-    match ReqwestTransport::with_default_timeout() {
+    match ReqwestTransport::new(timeout_from_env()) {
         Ok(transport) => Arc::new(transport),
         Err(error) => {
             let _ = writeln!(

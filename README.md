@@ -17,8 +17,8 @@ crates/
 Crate direction: `penpotter-mcp-server` (composition root) → `penpotter-core`
 (ports) and `penpotter-adapter-penpot` (adapter) → `penpotter-core`. The adapter
 never opens a socket in its mapping code: the HTTP client sits behind the
-`PenpotHttp` port. `ReqwestTransport` (blocking reqwest, rustls, 30 s timeout)
-is the wired implementation; the composition root falls back to
+`PenpotHttp` port. `ReqwestTransport` (blocking reqwest, rustls, 30 s timeout,
+overridable) is the wired implementation; the composition root falls back to
 `UnavailableTransport` (which reports `upstream.transport_unavailable`) when the
 client cannot be constructed.
 
@@ -27,15 +27,26 @@ client cannot be constructed.
 | Tool | Penpot RPC | Arguments (camelCase) |
 |---|---|---|
 | `penpotter_info` | — | none; returns server name, version and transport |
-| `penpot_get_file` | `get-file` | `fileId` (required) |
-| `penpot_get_project_files` | `get-project-files` | `projectId` (required) |
+| `penpot_get_teams` | `get-teams` | none |
 | `penpot_get_projects` | `get-projects` | `teamId` (required) |
+| `penpot_get_project_files` | `get-project-files` | `projectId` (required) |
+| `penpot_get_file` | `get-file` | `fileId` (required) |
 | `penpot_search_files` | `search-files` | `teamId` (required), `searchTerm` (optional) |
+| `penpot_create_project` | `create-project` | `teamId`, `name` (required) |
+| `penpot_rename_project` | `rename-project` | `projectId`, `name` (required) |
+| `penpot_delete_project` | `delete-project` | `projectId` (required) |
+| `penpot_create_file` | `create-file` | `projectId`, `name` (required), `isShared` (optional boolean) |
+| `penpot_rename_file` | `rename-file` | `fileId`, `name` (required) |
+| `penpot_duplicate_file` | `duplicate-file` | `fileId` (required) |
+| `penpot_delete_file` | `delete-file` | `fileId` (required) |
 
 Each Penpot tool posts to `<base>/api/main/<rpc>` with a kebab-case JSON body
-(`team-id`, `file-id`, `project-id`, `search-term`) and the
+(`team-id`, `file-id`, `project-id`, `search-term`, `is-shared`) and the
 `Authorization: Token <token>` header. Unknown arguments are rejected with
-`contract.invalid_arguments`; a successful answer is returned verbatim as JSON
+`contract.invalid_arguments`; a `name` must be 1-250 characters (Penpot's own
+`name` schema). The seven `penpot_create_*` / `penpot_rename_*` /
+`penpot_duplicate_*` / `penpot_delete_*` tools mutate Penpot state; the
+remaining tools are reads. A successful answer is returned verbatim as JSON
 text. Errors map onto contract codes: `upstream.unauthorized` (401/403),
 `upstream.error` (other non-2xx; 5xx, 429 and transport timeouts are
 retryable), `upstream.transport_unavailable` (host unreachable or no client),
@@ -43,7 +54,8 @@ retryable), `upstream.transport_unavailable` (host unreachable or no client),
 
 The frozen catalog lives in `test-fixtures/tool-catalog.json` and is embedded at
 compile time (`registration::CATALOG_JSON`); a drift test asserts both copies
-are byte-equal.
+are byte-equal, and an adapter test asserts the catalog names equal
+`PenpotCommand::ALL` plus `penpotter_info`.
 
 ## Transports
 
@@ -70,6 +82,7 @@ Bearer auth: set `PENPOTTER_AUTH_TOKEN` and every HTTP endpoint requires
 |---|---|---|
 | `PENPOTTER_PENPOT_TOKEN` | unset | Penpot access token (`Authorization: Token …`); required for every `penpot_*` call |
 | `PENPOTTER_PENPOT_BASE_URL` | `https://design.penpot.app` | Penpot origin override |
+| `PENPOTTER_PENPOT_TIMEOUT_MS` | `30000` | Penpot HTTP request timeout in milliseconds (positive number wins) |
 | `PENPOTTER_BIND_HOST` | `127.0.0.1` | bind host; a non-loopback host is refused unless opted in |
 | `PENPOTTER_ALLOW_NON_LOOPBACK` | unset | operator opt-in (`1`/`true`) for a non-loopback bind host (containers) |
 | `PORT` | `3003` | HTTP listen port |

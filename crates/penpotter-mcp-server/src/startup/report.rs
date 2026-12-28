@@ -48,6 +48,11 @@ pub fn env_contract() -> Value {
             "default": "https://design.penpot.app",
             "source": "penpotter-adapter-penpot config.rs (PenpotConfig::from_lookup)",
         },
+        "PENPOTTER_PENPOT_TIMEOUT_MS": {
+            "role": "Penpot HTTP request timeout in milliseconds",
+            "default": 30000,
+            "source": "penpotter-adapter-penpot reqwest_transport.rs (positive number wins, otherwise default)",
+        },
         "PENPOTTER_SSE_KEEP_ALIVE_MS": {
             "role": "SSE keepalive interval during silence",
             "default": 15000,

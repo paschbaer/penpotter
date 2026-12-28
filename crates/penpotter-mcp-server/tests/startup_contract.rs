@@ -36,7 +36,8 @@ fn config(transport: Transport) -> StartupConfig {
     }
 }
 
-const ENV_KEYS: [&str; 10] = [
+const ENV_KEYS: [&str; 11] = [
+    "PENPOTTER_PENPOT_TIMEOUT_MS",
     "PENPOTTER_BIND_HOST",
     "PENPOTTER_ALLOW_NON_LOOPBACK",
     "PENPOTTER_WORKSPACE_ROOT",

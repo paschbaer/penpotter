@@ -54,6 +54,15 @@
     }
   },
   {
+    "name": "penpot_get_teams",
+    "description": "List the Penpot teams visible to the access token (get-teams).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "penpot_search_files",
     "description": "Search files of one Penpot team through the Penpot REST API (search-files).",
     "inputSchema": {
@@ -69,6 +78,139 @@
         }
       },
       "required": ["teamId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_create_file",
+    "description": "Create a file in a Penpot project (create-file).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "description": "Penpot project id."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250,
+          "description": "File name (1-250 characters)."
+        },
+        "isShared": {
+          "type": "boolean",
+          "description": "Optional: share the file as a team library."
+        }
+      },
+      "required": ["projectId", "name"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_rename_file",
+    "description": "Rename a Penpot file (rename-file).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "description": "Penpot file id."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250,
+          "description": "New file name (1-250 characters)."
+        }
+      },
+      "required": ["fileId", "name"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_duplicate_file",
+    "description": "Duplicate a Penpot file (duplicate-file).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "description": "Penpot file id."
+        }
+      },
+      "required": ["fileId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_delete_file",
+    "description": "Delete a Penpot file (delete-file).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "description": "Penpot file id."
+        }
+      },
+      "required": ["fileId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_create_project",
+    "description": "Create a project in a Penpot team (create-project).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "teamId": {
+          "type": "string",
+          "description": "Penpot team id."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250,
+          "description": "Project name (1-250 characters)."
+        }
+      },
+      "required": ["teamId", "name"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_rename_project",
+    "description": "Rename a Penpot project (rename-project).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "description": "Penpot project id."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250,
+          "description": "New project name (1-250 characters)."
+        }
+      },
+      "required": ["projectId", "name"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_delete_project",
+    "description": "Delete a Penpot project (delete-project).",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "projectId": {
+          "type": "string",
+          "description": "Penpot project id."
+        }
+      },
+      "required": ["projectId"],
       "additionalProperties": false
     }
   }

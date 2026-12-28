@@ -13,6 +13,7 @@
 //! let http: Arc<dyn PenpotHttp> = Arc::new(ReqwestTransport::with_default_timeout().unwrap());
 //! let dispatcher = PenpotDispatcher::from_env(http);
 //! ```
+mod body;
 
 pub mod config;
 pub mod dispatcher;
@@ -21,9 +22,13 @@ pub mod response;
 pub mod rpc;
 pub mod transport;
 
+pub use body::NAME_MAX_CHARS;
 pub use config::{PenpotConfig, BASE_URL_ENV, DEFAULT_BASE_URL, TOKEN_ENV};
 pub use dispatcher::PenpotDispatcher;
-pub use reqwest_transport::{ReqwestTransport, DEFAULT_TIMEOUT};
+pub use reqwest_transport::{
+    resolve_timeout, timeout_from_env, timeout_from_lookup, ReqwestTransport, DEFAULT_TIMEOUT,
+    TIMEOUT_ENV,
+};
 pub use rpc::PenpotCommand;
 pub use transport::{
     PenpotHttp, PenpotRequest, PenpotResponse, TransportError, UnavailableTransport,
