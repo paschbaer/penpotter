@@ -2,13 +2,14 @@
 
 ## Overall Status
 
-**Phase:** P3 change protocol — `mod-obj` and `add-obj`/`del-obj` are proven
-live end to end, the semantic shape tools (`penpot_list_shapes`,
-`penpot_get_shape`, `penpot_rename_shape`, `penpot_create_rect`,
-`penpot_set_shape_geometry`) are live verified on the scratch file, and the
-file-history RPCs restore a saved version (design file restored to snapshot
-revn 62). Geometry writes go over Transit-encoded `update-file` bodies with the
-short record tags `rect`/`point` (F-P6-1 resolved).
+**Phase:** P3 change protocol — **merged into `develop`** (2026-12-28).
+`mod-obj` and `add-obj`/`del-obj` are proven live end to end, the five semantic
+shape tools (`penpot_list_shapes`, `penpot_get_shape`, `penpot_rename_shape`,
+`penpot_create_rect`, `penpot_set_shape_geometry`) are live verified on the
+scratch file, and the file-history RPCs restore a saved version (design file
+restored to snapshot revn 62). Geometry writes go over Transit-encoded
+`update-file` bodies with the short record tags `rect`/`point` (F-P6-1
+resolved). 217 tests green, clippy clean; open follow-ups F-P7-1 … F-P7-5.
 
 ## Completed
 
@@ -120,10 +121,11 @@ None.
 
 ### Milestone 3: Change protocol (P3)
 
-**Status:** In progress — 217 tests green, clippy clean; `mod-obj` and
-`add-obj`/`del-obj` proven live end to end on the scratch file; the five
-semantic shape tools (incl. geometry over Transit) are live verified there; the
-design file is restored from its history (snapshot revn 62).
+**Status:** Completed — merged into `develop` (fast-forward, 2026-12-28);
+217 tests green, clippy clean; `mod-obj` and `add-obj`/`del-obj` proven live
+end to end on the scratch file; the five semantic shape tools (incl. geometry
+over Transit) are live verified there; the design file is restored from its
+history (snapshot revn 62).
 
 ## Change Log
 
