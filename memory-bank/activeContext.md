@@ -109,8 +109,8 @@ VERDICT: APPROVED — 0 unresolved HIGH/CRITICAL findings. Ten findings were
 raised: the five documentation/metadata ones were fixed before the merge
 (F-P7-6 README flag-style CLI, F-P7-7 `geometry.rs` header, F-P7-8 memory-bank
 contradictions, F-P7-9 merged doc comment, F-P7-10 placeholder test) and the
-five technical ones were fixed on `feature/003-fix-review-findings` in a
-guidance workflow (2026-12-28) and are listed in the Handled table of
+five technical ones were fixed in a guidance workflow (2026-12-28) and merged
+into `develop` (fast-forward, branch deleted); they are listed in the Handled table of
 `remaining-work-plan.md`: F-P7-1 cross-page frame in `penpot_create_rect`,
 F-P7-2 malformed `get-file` mapped to `invalid_arguments`, F-P7-3 drift guard
 skipped the shape tools, F-P7-4 `transit::string` unused / `uuid` unvalidated,
@@ -118,9 +118,7 @@ F-P7-5 geometry schema admitted a no-op call.
 
 ## Next Actions
 
-1. Review and merge `feature/003-fix-review-findings` into `develop` (the five
-   review follow-ups F-P7-1 … F-P7-5 are handled there; see
-   `remaining-work-plan.md`).
+1. No open follow-ups (`remaining-work-plan.md` lists only handled entries).
 2. `arch-gate` stays `required: false` until a GitNexus index exists.
 
 ## Open Questions

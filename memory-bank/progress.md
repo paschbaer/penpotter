@@ -9,9 +9,10 @@ shape tools (`penpot_list_shapes`, `penpot_get_shape`, `penpot_rename_shape`,
 scratch file, and the file-history RPCs restore a saved version (design file
 restored to snapshot revn 62). Geometry writes go over Transit-encoded
 `update-file` bodies with the short record tags `rect`/`point` (F-P6-1
-resolved). The five review follow-ups F-P7-1 … F-P7-5 are handled on branch
-`feature/003-fix-review-findings`; the independent review's three MEDIUM
-findings were fixed in a follow-up commit; 222 tests green, clippy clean.
+resolved). The five review follow-ups F-P7-1 … F-P7-5 were handled in a guidance
+workflow and merged into `develop` (fast-forward, branch deleted); the
+independent review's three MEDIUM findings were fixed in a follow-up commit;
+222 tests green, clippy clean.
 
 ## Completed
 
