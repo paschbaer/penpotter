@@ -56,7 +56,7 @@
 
 ### Milestone 2: Penpot REST adapter (P2)
 
-**Status:** Completed — 149 tests green, clippy `-D warnings` clean.
+**Status:** Completed — 154 tests green, clippy `-D warnings` clean.
 
 ## Change Log
 

@@ -1,5 +1,6 @@
 //! Streamable-HTTP transport: axum router with a hand-rolled MCP wire over the
-//! shared dispatch, a health endpoint and stable error frames:\n//! - POST /mcp: JSON-RPC; batch arrays rejected with 400/-32600; undecodable
+//! shared dispatch, a health endpoint and stable error frames:
+//! - POST /mcp: JSON-RPC; batch arrays rejected with 400/-32600; undecodable
 //!   JSON answered with 400/-32700 parse-error frames; notifications answered
 //!   with 202 silence.
 //! - SSE responses when the request carries `text/event-stream` Accept AND a

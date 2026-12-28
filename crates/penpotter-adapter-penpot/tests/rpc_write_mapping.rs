@@ -1,4 +1,5 @@
-//! Request mapping scenarios for the Penpot write RPCs and the team listing:\n//! MCP tool name plus arguments become one Penpot main-API RPC request.
+//! Request mapping scenarios for the Penpot write RPCs and the team listing:
+//! MCP tool name plus arguments become one Penpot main-API RPC request.
 
 mod support;
 

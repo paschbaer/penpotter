@@ -79,14 +79,15 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let mut catalog_path: Option<String> = None;
     let mut flag_http = false;
+    let mut explicit_transport: Option<bool> = None;
     let mut print_report = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--http" => flag_http = true,
             "--print-startup-report" => print_report = true,
             "--transport" => match args.next().as_deref() {
-                Some("http") => flag_http = true,
-                Some("stdio") => flag_http = false,
+                Some("http") => explicit_transport = Some(true),
+                Some("stdio") => explicit_transport = Some(false),
                 other => fatal(&format!(
                     "--transport expects http or stdio, got {}",
                     other.unwrap_or("<missing>")
@@ -98,7 +99,9 @@ fn main() {
             _ => {}
         }
     }
-    let wants_http = flag_http || std::env::var("PENPOTTER_TRANSPORT").as_deref() == Ok("http");
+    let wants_http = explicit_transport.unwrap_or(
+        flag_http || std::env::var("PENPOTTER_TRANSPORT").as_deref() == Ok("http"),
+    );
 
     let transport = if wants_http {
         Transport::Http

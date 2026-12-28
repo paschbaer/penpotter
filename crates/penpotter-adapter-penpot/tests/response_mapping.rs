@@ -123,3 +123,11 @@ fn a_transport_timeout_is_retryable_and_a_protocol_error_is_not() {
     assert_eq!(protocol.code, ErrorCode::UpstreamFailed);
     assert!(!protocol.retryable);
 }
+
+#[test]
+fn an_oversized_response_maps_to_a_non_retryable_upstream_error() {
+    let error = from_transport_error(TransportError::TooLarge("too big".to_string()));
+    assert_eq!(error.code, ErrorCode::UpstreamFailed);
+    assert!(!error.retryable, "an oversized body is not retryable");
+    assert!(error.message.contains("too big"), "{}", error.message);
+}

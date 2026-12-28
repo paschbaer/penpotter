@@ -34,6 +34,17 @@ async fn health_reports_the_service_identity() {
 }
 
 #[tokio::test]
+async fn a_message_without_a_method_echoes_the_known_id() {
+    let app = common::app_with(None, 4);
+    let body = r#"{"jsonrpc":"2.0","id":6}"#;
+    let reply = common::send(app, common::post_mcp(JSON_HEADERS, body)).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    let value: Value = serde_json::from_str(&reply.body).expect("json body");
+    assert_eq!(value["error"]["code"], -32600);
+    assert_eq!(value["id"], 6);
+}
+
+#[tokio::test]
 async fn get_mcp_is_method_not_allowed() {
     let app = common::app_with(None, 4);
     let req = Request::builder().method("GET").uri("/mcp").body(Body::empty()).unwrap();

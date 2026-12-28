@@ -44,8 +44,8 @@ pub struct StartupConfig {
     pub sse_session_max_lifetime_ms: u64,
     pub keep_alive_timeout_ms: u64,
     pub headers_timeout_ms: u64,
-    /// True when the bind host was defaulted (loopback assertion applied); an
-    /// explicit PENPOTTER_BIND_HOST is the operator opt-out (containers).
+    /// True unless `PENPOTTER_ALLOW_NON_LOOPBACK` opts out; when true the bind
+    /// host must be a loopback address.
     pub loopback_asserted: bool,
 }
 
@@ -140,7 +140,8 @@ pub fn workspace_root_source_note_with(env: Option<String>, cwd: Option<PathBuf>
     }
 }
 
-/// Fail-closed guard: a defaulted bind host must be a loopback address.
+/// Fail-closed guard: without the explicit opt-in the bind host must be a
+/// loopback address.
 pub fn assert_loopback(host: &str) -> Result<(), String> {
     match host {
         "127.0.0.1" | "::1" | "localhost" => Ok(()),

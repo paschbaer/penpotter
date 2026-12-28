@@ -2,7 +2,8 @@
 //! rustls). It performs exactly one `POST` per call, sends the access token as
 //! `Authorization: Token <token>` and decodes the answer.
 //!
-//! Failure mapping:\n//! - a timeout becomes [`TransportError::Timeout`] (retryable upstream),
+//! Failure mapping:
+//! - a timeout becomes [`TransportError::Timeout`] (retryable upstream),
 //! - any other transport failure becomes [`TransportError::Unavailable`],
 //! - an invalid token header becomes [`TransportError::Protocol`] (a
 //!   configuration defect, never reported as an unreachable host),

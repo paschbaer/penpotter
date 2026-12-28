@@ -96,6 +96,21 @@ fn search_files_without_a_term_omits_the_search_term_key() {
 }
 
 #[test]
+fn a_blank_search_term_counts_as_absent() {
+    let http = Arc::new(RecordingHttp::ok(json!({"files": []})));
+    let dispatcher = support::dispatcher(Arc::clone(&http));
+
+    let result = call(
+        &dispatcher,
+        "penpot_search_files",
+        json!({"teamId": "team-1", "searchTerm": "   "}),
+    );
+
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    assert_eq!(http.calls()[0].body, json!({"team-id": "team-1"}));
+}
+
+#[test]
 fn a_missing_required_argument_is_an_invalid_arguments_result() {
     let http = Arc::new(RecordingHttp::ok(json!({})));
     let dispatcher = support::dispatcher(Arc::clone(&http));

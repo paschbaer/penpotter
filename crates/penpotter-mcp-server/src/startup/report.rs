@@ -51,7 +51,7 @@ pub fn env_contract() -> Value {
         "PENPOTTER_PENPOT_TIMEOUT_MS": {
             "role": "Penpot HTTP request timeout in milliseconds",
             "default": 30000,
-            "source": "penpotter-adapter-penpot reqwest_transport.rs (positive number wins, otherwise default)",
+            "source": "penpotter-adapter-penpot reqwest_transport.rs (positive number wins, clamped 100..120000 ms, otherwise default)",
         },
         "PENPOTTER_SSE_KEEP_ALIVE_MS": {
             "role": "SSE keepalive interval during silence",

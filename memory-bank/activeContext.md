@@ -22,7 +22,7 @@ fixed.
   `-32600` for non-object bodies and missing/non-string `method`),
   stdio, streamable HTTP, legacy HTTP+SSE, startup env contract, frozen catalog
   (13 tools), `RoutingDispatcher`, composition root in `main.rs`.
-- Tests: 149 green across the workspace; `clippy -D warnings` clean.
+- Tests: 154 green across the workspace; `clippy -D warnings` clean.
 - `memory-bank/remaining-work-plan.md`: one open follow-up (F-P2-1), one
   accepted observation (R16).
 
