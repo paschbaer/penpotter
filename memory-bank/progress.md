@@ -2,8 +2,9 @@
 
 ## Overall Status
 
-**Phase:** P3 spike — the change protocol works live for `mod-obj`; `add-obj` is
-schema-confirmed but still needs a scratch file for the end-to-end run.
+**Phase:** P3 spike — the change protocol is proven live end to end: `mod-obj`
+(rename) and `add-obj`/`del-obj` (create and remove a rectangle), each verified
+by read-back on a scratch file. Next: the semantic MCP tool layer.
 
 ## Completed
 
@@ -37,16 +38,21 @@ schema-confirmed but still needs a scratch file for the end-to-end run.
       `x`/`y`/`width`/`height`, then `selrect`, named by the malli path; the
       complete candidate is accepted (HTTP 200). `files::add_obj`,
       `files::shape_keys_lines`, `spike::probe_add_obj`, 6 tests.
+- [x] End-to-end `add-obj` on the scratch file `e7772416-…`: `create-rect`
+      adds a 120×80 rectangle to the page's root frame, reads it back
+      (geometry and parent frame list verified), removes it with `del-obj` and
+      reads back that it is gone (revn 68 → 70, repeated 70 → 72).
+      `files::rect_object`, `files::del_obj`, `files::root_frame_id`,
+      `files::first_page_with_root`, `spike::create_rect`, 7 tests.
 
 ## In Progress
 
-- [ ] End-to-end `add-obj`: needs a scratch file (blocked, see F-P4-1 in
-      `remaining-work-plan.md`).
+- [ ] Semantic tool layer (`penpot_list_shapes`, `penpot_get_shape`,
+      `penpot_rename_shape`, geometry, `penpot_create_rect`) with compact
+      outputs.
 
 ## Planned
 
-- [ ] Promote the change builders into MCP tools (`penpot_update_shape`, then
-      `penpot_create_shape` via `add-obj`).
 - [ ] Team operations (invitations, members, `update-team`).
 - [ ] Re-enable `arch-gate` once the workspace is GitNexus-indexed.
 
@@ -71,8 +77,8 @@ schema-confirmed but still needs a scratch file for the end-to-end run.
 
 ### Milestone 3: Change protocol (P3)
 
-**Status:** In progress — 188 tests green, clippy clean; `mod-obj` proven live,
-`add-obj` schema-confirmed, end-to-end `add-obj` pending a scratch file.
+**Status:** In progress — 195 tests green, clippy clean; `mod-obj` and
+`add-obj`/`del-obj` proven live end to end on the scratch file.
 
 ## Change Log
 
@@ -94,3 +100,7 @@ schema-confirmed but still needs a scratch file for the end-to-end run.
   `:obj :x` then `:obj :selrect` as required, the complete geometry candidate
   is accepted; the probe also bumped the design file's revn twice (F-P4-1),
   so write probes stay on scratch files. Tests: 188 green, clippy clean.
+- 2026-12-28: end-to-end `add-obj` on the scratch file `e7772416-…`
+  (`create-rect`): the rectangle is created, read back with the sent geometry,
+  listed by the root frame, and removed again by `del-obj`; the second run
+  (revn 70 → 72) confirmed the round trip. Tests: 195 green, clippy clean.

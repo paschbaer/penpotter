@@ -287,5 +287,28 @@ PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe-rpcs
   accepts both spellings, so the kebab-case change body is safe.
 - **A page id that does not exist is no safety net.** Penpot answered HTTP 200
   to the complete candidate and bumped the file's revision, without leaving a
-  visible shape. `--probe-shapes <file-id>` belongs on a scratch file.
+
+
+### `add-obj` proven end to end (2026-12-28, scratch file)
+
+`penpotter-spike create-rect <file-id>` runs the whole round trip on the first
+page of a file: `add-obj` a 120×80 rectangle into the page's root frame (the
+nil UUID), read the file back (shape present, geometry equal, the root frame
+lists the new id), remove it with `del-obj` and read the file back again (shape
+gone). Every accepted change bumps the revision, so point it at a scratch file.
+
+Observed on the scratch copy `e7772416-…`:
+
+```text
+add-obj on file e7772416-… revn=68 vern=0 page=bbaec273-… frame=00000000-… obj=504d1d14-…
+update-file -> no revision in the answer
+read-back: revn=69 shape present: id=504d1d14-… type=rect name="penpotter rect" x=0 y=0 width=120 height=80 (geometry matches)
+parent frame lists the new shape: true
+del-obj -> no revision in the answer
+read-back: revn=70 shape present: no
+VERDICT: add-obj created the rectangle with the sent geometry, del-obj removed it
+```
+
+The camelCase object map the adapter sends (`files::rect_object`) is stored and
+answered back unchanged; `del-obj` carries `type`, `id` and `page-id`.
 

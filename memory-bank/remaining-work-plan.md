@@ -15,21 +15,6 @@ do not count as documentation.
 
 ## Open Follow-Ups
 
-### F-P3-1 (medium) — `add-obj` accepted by validation, not yet applied
-- **Finding:** `mod-obj` plus a `set` operation is proven live (revn 63 → 64,
-  confirmed by read-back). `add-obj` is only schema-confirmed: Penpot's malli
-  validation names `[:changes 0 :obj :x]` (with `:y`, `:width`, `:height`) and
-  then `[:changes 0 :obj :selrect]` as required, and a complete geometry
-  candidate answers HTTP 200 — but no `add-obj` has been applied and read back
-  in a file.
-- **Trigger point:** the first end-to-end `add-obj` run on a scratch file, or
-  the implementation of `penpot_create_rect`.
-- **Action:** required — apply one `add-obj` against a scratch file, verify by
-  reading the file back (the shape exists with the sent geometry), then remove
-  it.
-- **Origin:** P3 planning plus the live run of 2026-12-28.
-- **Status:** Open
-
 ### F-P4-1 (high) — the `add-obj` probe bumped the design file's revision
 - **Finding:** `probe-shapes <file-id>` sent four candidate `add-obj` changes
   to `update-file` on the design file `275e4692-9a43-8087-8008-ecb990b4ec08`,
@@ -39,14 +24,15 @@ do not count as documentation.
   2213 shapes and no shape named "penpotter probe", so nothing visible was
   created — but the revision history of the user's design file was changed
   without approval.
-- **Trigger point:** any further write probe or tool call, and the review of
-  this feature branch.
-- **Action:** required — (1) ask the user how to treat the two revisions (and
-  whether to restore a version in Penpot's history); (2) obtain a scratch file
-  before any further write test; (3) keep the warning in `add_obj_candidates`
-  and in the README so the assumption is not repeated.
+- **Trigger point:** review of this feature branch and any further write
+  probe.
+- **Action:** (1) open — the user's decision on the two revisions (restore a
+  version from Penpot's history or accept them) is still outstanding; (2) done
+  — the scratch file `e7772416-37f3-8062-8009-2ab389d33b24` holds every write
+  test from now on, the design file stays read-only; (3) done — the warning is
+  in `add_obj_candidates` and in the README.
 - **Origin:** live run of 2026-12-28.
-- **Status:** Open
+- **Status:** Open (item 1)
 
 ## Handled Follow-Ups
 
@@ -60,6 +46,7 @@ do not count as documentation.
 | F-P1-18 | reclassified as non-finding | catalog projection keeps catalog order |
 | F-P2-1(d) | `duplicate-file` parameter doubt | reopened above as F-P2-1 after the second review round |
 | F-P2-1 | write-RPC parameter keys only partially schema-confirmed | `penpotter-spike probe-shapes` against design.penpot.app (2026-12-28): all 12 adapter bodies pass `params-validation` (each ends in `object-not-found`), so every key set is confirmed |
+| F-P3-1 | `add-obj` only schema-confirmed, never applied | `penpotter-spike create-rect` on the scratch file `e7772416-37f3-8062-8009-2ab389d33b24` (2026-12-28): `add-obj` created the 120×80 rectangle in the page's root frame (revn 68 → 69), the read-back shows the shape with the sent geometry and the root frame listing its id; `del-obj` removed it again (revn → 70), confirmed by a second read-back; a second run (revn 70 → 72) repeated the round trip |
 | P2-R1..R15, R17 | response cap, token redaction, redirects off, timeout clamp, blank search term, dead code, per-command test, drift guard, test placement | fixed in `d54f488` / `b368b69` with regression tests |
 | P2-R16, R18, N5 | accepted observations | unused `meta`, `.guidance/` bookkeeping, `StartupConfig` Debug |
 
