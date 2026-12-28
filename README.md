@@ -151,6 +151,18 @@ the deployment serves. `--file <id>` alone is read-only (revision, pages, first
 editable shape); `--rename` sends one `update-file` with a single `mod-obj`
 `set` operation and verifies the result by reading the file back.
 
+`--probe-shapes` sends the adapter's own candidate bodies with random UUIDs to
+every RPC (nothing can be found or modified) and reports whether Penpot's
+validation accepted the key set. `--inspect --file <id>` prints the structure
+inventory of a `get-file` answer (keys and types of top-level, `data`, and the
+first entry of every collection) — used when a deployment's answer shape
+differs from the expected one.
+
+Observed on design.penpot.app (2026-12-28): `data.pages` is an array of page
+**ids**, not of page objects, and the pages themselves live in another key; the
+parser therefore still distinguishes the shapes and `--inspect` names the key
+that carries the objects.
+
 ## RPC body keys (verified against a live instance)
 
 Penpot answers a `params-validation` error naming the parameters a body is

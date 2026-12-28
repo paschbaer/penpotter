@@ -279,3 +279,82 @@ pub fn describe_file(file: &Value) -> Vec<String> {
     }
     out
 }
+
+/// Short type summary of a JSON value (`object(4)`, `array(5)`, `string(36)`).
+pub fn describe(value: &Value) -> String {
+    match value {
+        Value::Null => "null".to_string(),
+        Value::Bool(_) => "bool".to_string(),
+        Value::Number(_) => "number".to_string(),
+        Value::String(text) => format!("string({})", text.chars().count()),
+        Value::Array(items) => format!("array({})", items.len()),
+        Value::Object(map) => format!("object({})", map.len()),
+    }
+}
+
+/// `key:type` list of an object (or of an array's first items), bounded.
+pub fn keys_line(value: &Value, limit: usize) -> String {
+    match value {
+        Value::Object(map) => map
+            .iter()
+            .take(limit)
+            .map(|(key, item)| format!("{key}:{}", describe(item)))
+            .collect::<Vec<_>>()
+            .join(" "),
+        Value::Array(items) => items
+            .iter()
+            .take(limit)
+            .map(describe)
+            .collect::<Vec<_>>()
+            .join(" "),
+        other => describe(other),
+    }
+}
+
+/// Structure inventory of a `get-file` answer: which keys exist, of which
+/// type, and where the pages and their objects actually live. Used when a
+/// deployment's answer shape differs from the one the parser expects.
+pub fn inspect_lines(file: &Value) -> Vec<String> {
+    let mut lines = vec![format!("top-level: {}", keys_line(file, 40))];
+    let Some(data) = file.get("data") else {
+        lines.push("no `data` object".to_string());
+        return lines;
+    };
+    lines.push(format!("data: {}", keys_line(data, 40)));
+    if let Some(map) = data.as_object() {
+        for (key, value) in map {
+            match value {
+                Value::Array(items) => {
+                    let first = items
+                        .first()
+                        .map(describe)
+                        .unwrap_or_else(|| "empty".to_string());
+                    let preview = items
+                        .first()
+                        .filter(|item| item.is_string())
+                        .and_then(Value::as_str)
+                        .map(|text| format!(" = {text:?}"))
+                        .unwrap_or_default();
+                    lines.push(format!(
+                        "data.{key}: {} first={first}{preview}",
+                        describe(value)
+                    ));
+                    if let Some(Value::Object(first_map)) = items.first() {
+                        lines.push(format!("  data.{key}[0]: {}", keys_line(&Value::Object(first_map.clone()), 40)));
+                    }
+                }
+                Value::Object(inner) => {
+                    lines.push(format!("data.{key}: {}", describe(value)));
+                    if let Some((first_key, first_value)) = inner.iter().next() {
+                        lines.push(format!(
+                            "  first key={first_key} value: {}",
+                            keys_line(first_value, 40)
+                        ));
+                    }
+                }
+                other => lines.push(format!("data.{key}: {}", describe(other))),
+            }
+        }
+    }
+    lines
+}

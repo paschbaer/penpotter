@@ -46,6 +46,18 @@ i.e. without a browser, a plugin or the Penpot MCP bridge.
 - 2026-12-28: upstream errors carry the requested URL `(POST <url>)` so a wrong
   prefix or origin is diagnosable from the tool result.
 
+## Findings from the live instance (design.penpot.app)
+
+- `get-teams` answers HTTP 200 with the prefix `/api/rpc/command/` — the prefix
+  default is confirmed; `/api/main/` is 404 there.
+- `Accept: application/json` is mandatory, otherwise Penpot answers in Transit.
+- `--probe-shapes`: all candidate bodies pass Penpot's validation except the
+  three that the probe itself mis-filled (get-projects, rename-file,
+  rename-project — probe arguments fixed later); every call ends in
+  `object-not-found`, so no mutation happened.
+- `data.pages` is an array of page **ids** (strings); the page objects live in
+  another key. `--inspect --file <id>` prints the structure inventory.
+
 ## Next Actions
 
 1. Run the spike against a real Penpot instance (needs `PENPOTTER_PENPOT_TOKEN`

@@ -243,11 +243,13 @@ fn placeholder_args(command: PenpotCommand, uuid: &str) -> Value {
     use PenpotCommand::*;
     match command {
         GetTeams => json!({}),
-        GetFile | RenameFile | DuplicateFile | DeleteFile => json!({ "fileId": uuid }),
-        GetProjectFiles | RenameProject | DeleteProject => json!({ "projectId": uuid }),
-        GetProjects | CreateProject => json!({ "teamId": uuid, "name": "penpotter-probe" }),
+        GetProjects | SearchFiles => json!({ "teamId": uuid }),
+        CreateProject => json!({ "teamId": uuid, "name": "penpotter-probe" }),
+        GetFile | DuplicateFile | DeleteFile => json!({ "fileId": uuid }),
+        RenameFile => json!({ "fileId": uuid, "name": "penpotter-probe" }),
+        GetProjectFiles | DeleteProject => json!({ "projectId": uuid }),
+        RenameProject => json!({ "projectId": uuid, "name": "penpotter-probe" }),
         CreateFile => json!({ "projectId": uuid, "name": "penpotter-probe" }),
-        SearchFiles => json!({ "teamId": uuid }),
     }
 }
 
@@ -293,4 +295,19 @@ pub fn probe_shapes(http: &dyn PenpotHttp, config: &PenpotConfig) -> String {
         }
     }
     lines.join("\n")
+}
+
+/// Prints the structure inventory of one `get-file` answer: key names and
+/// types of `top-level` and `data`, plus the first entry of every collection.
+/// Used to learn a deployment's answer shape without guessing.
+pub fn inspect_file(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    file_id: &str,
+) -> Result<String, PenpotterError> {
+    let file = get_file(http, config, file_id)?;
+    let mut lines = vec![format!("file {file_id}")];
+    lines.extend(files::inspect_lines(&file));
+    Ok(lines.join("
+"))
 }
