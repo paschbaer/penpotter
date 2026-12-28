@@ -1,27 +1,230 @@
-# penpotter — penpotter MCP server
+# penpotter — MCP server for Penpot
 
-MCP server for the Penpot REST API (v2.17). The server speaks MCP over stdio,
-streamable HTTP and the legacy HTTP+SSE transport, serves a frozen tool catalog
-and dispatches every `tools/call` through the `penpotter_core::ToolDispatcher`
-port.
+penpotter is a Model Context Protocol (MCP) server that drives **Penpot** through
+its REST/RPC API alone — no browser, no Penpot plugin, no Penpot MCP bridge. It
+exposes 18 tools: the 12 main-API RPCs (teams, projects, files), five semantic
+shape tools that read and edit designs through Penpot's change protocol
+(`get-file` → `update-file` → read-back) and the identity tool `penpotter_info`.
 
-## Layout
+MCP is served over **stdio** (default), **streamable HTTP** and the legacy
+**HTTP+SSE** transport; the tool surface is a frozen catalog embedded at compile
+time.
 
-```text
-crates/
-  penpotter-core/           ports: ToolDispatcher, ToolCatalog, ProgressSink*, PenpotterError
-  penpotter-adapter-penpot/ Penpot REST API mapping behind the PenpotHttp port
-  penpotter-mcp-server/     protocol layer: wire, stdio, http (+auth/media/progress), sse, startup, registration, routing
+## Quick start
+
+```bash
+# build (the Rust toolchain is pinned by rust-toolchain.toml)
+cargo build --release -p penpotter-mcp-server
+
+# stdio: the transport MCP clients spawn
+PENPOTTER_PENPOT_TOKEN=<token> ./target/release/penpotter-mcp-server
+
+# or streamable HTTP on http://127.0.0.1:3003/mcp
+PENPOTTER_PENPOT_TOKEN=<token> ./target/release/penpotter-mcp-server --http
 ```
 
-Crate direction: `penpotter-mcp-server` (composition root) → `penpotter-core`
-(ports) and `penpotter-adapter-penpot` (adapter) → `penpotter-core`. The adapter
-never opens a socket in its mapping code: the HTTP client sits behind the
-`PenpotHttp` port. `ReqwestTransport` (blocking reqwest, rustls, 30 s default
-timeout, redirects disabled, response capped at 8 MiB) is the wired
-implementation; the composition root falls back to `UnavailableTransport`
-(which reports `upstream.transport_unavailable`) when the client cannot be
-constructed.
+## Requirements
+
+- **Rust** — stable toolchain pinned to `1.99.1` in `rust-toolchain.toml`;
+  `rustup` installs it on the first `cargo` call in the repository.
+- **Network access** to the Penpot origin over HTTPS (TLS via rustls — no system
+  OpenSSL needed).
+- **A Penpot access token** (see [Penpot access token](#penpot-access-token)).
+- No database and no state directory: the server is stateless and keeps no
+  sessions or files. `PENPOTTER_WORKSPACE_ROOT` is only announced in the ready
+  line and the startup report.
+
+## Installation
+
+Build from the repository root:
+
+```bash
+cargo build --release -p penpotter-mcp-server
+```
+
+On Windows the helper `tools/cargo-low.cmd` runs cargo at BelowNormal process
+priority so the machine stays responsive (`tools\cargo-low.cmd build --release
+--workspace`); on Linux and macOS call `cargo` directly.
+
+Three binaries are produced:
+
+| Binary | Crate | Purpose |
+|---|---|---|
+| `penpotter-mcp-server` | `penpotter-mcp-server` | the MCP server (stdio, streamable HTTP, legacy SSE) |
+| `catalog-dump` | `penpotter-mcp-server` | prints the embedded frozen tool catalog as pretty JSON |
+| `penpotter-spike` | `penpotter-adapter-penpot` | live diagnostics of the Penpot API and change protocol (see the appendix) |
+
+There is no install step: point your MCP client at the binary path, or run the
+server from the sources with `cargo run --release -p penpotter-mcp-server --
+<flags>`.
+
+## Penpot access token
+
+Every `penpot_*` tool calls the Penpot API with `Authorization: Token <token>`.
+Create a personal access token in your Penpot account settings and pass it in
+`PENPOTTER_PENPOT_TOKEN`.
+
+- Keep the token out of command lines and shell history: set it in the
+  environment or in your MCP client's `env` block.
+- The token must consist of printable ASCII characters without spaces
+  (`contract.configuration_invalid` otherwise).
+- The server starts **without** a token: only the calls fail, with
+  `contract.configuration_missing`. The process never refuses to start for a
+  missing credential, and the token never appears in errors or diagnostics.
+
+## Configuration
+
+All settings are environment variables. Empty values count as unset; unparsable
+or zero numeric values fall back to their default.
+
+### Penpot connection
+
+| Variable | Default | Role |
+|---|---|---|
+| `PENPOTTER_PENPOT_TOKEN` | unset | Penpot access token (`Authorization: Token …`); required by every `penpot_*` call |
+| `PENPOTTER_PENPOT_BASE_URL` | `https://design.penpot.app` | Penpot origin; endpoints resolve to `<base><prefix><rpc>` |
+| `PENPOTTER_PENPOT_PATH_PREFIX` | `/api/rpc/command/` | RPC path prefix below the origin, normalized to `/…/`; `/api/main/` for deployments that only serve the legacy route |
+| `PENPOTTER_PENPOT_TIMEOUT_MS` | `30000` | Penpot HTTP request timeout in milliseconds; a positive number wins and is clamped to 100–120000 |
+
+### Server and transport
+
+| Variable | Default | Role |
+|---|---|---|
+| `PENPOTTER_TRANSPORT` | `stdio` | `http` selects the streamable-HTTP transport (same as `--http` / `--transport http`) |
+| `PENPOTTER_BIND_HOST` | `127.0.0.1` | HTTP bind host; loopback only unless opted in |
+| `PENPOTTER_ALLOW_NON_LOOPBACK` | unset | operator opt-in (`1`/`true`/`yes`) for a non-loopback bind host (containers) |
+| `PORT` | `3003` | HTTP listen port |
+| `PENPOTTER_AUTH_TOKEN` | unset | when set, the HTTP endpoints require `Authorization: Bearer <token>` |
+| `PENPOTTER_WORKSPACE_ROOT` | process cwd | workspace root shown in the ready line and the startup report |
+| `KEEP_ALIVE_TIMEOUT_MS` | `65000` | HTTP keep-alive timeout; the headers timeout is this value + 5000 ms |
+
+### Legacy HTTP+SSE transport
+
+| Variable | Default | Role |
+|---|---|---|
+| `PENPOTTER_SSE_KEEP_ALIVE_MS` | `15000` | keep-alive interval while a session is silent |
+| `PENPOTTER_SSE_MAX_SESSIONS` | `32` | maximum concurrent SSE sessions |
+| `PENPOTTER_SSE_SESSION_IDLE_MS` | `900000` | idle timeout of one session |
+| `PENPOTTER_SSE_SESSION_MAX_LIFETIME_MS` | `28800000` | absolute lifetime of one session |
+
+### Notes
+
+- **Loopback assertion (fail-closed).** The bind host must be `127.0.0.1`, `::1`
+  or `localhost`; any other host aborts startup with
+  `configuration_invalid: refusing to bind non-loopback host …`. Setting
+  `PENPOTTER_ALLOW_NON_LOOPBACK=1` skips the assertion; the startup report then
+  shows `"loopbackAssert": false`.
+- **Breaking change:** setting `PENPOTTER_BIND_HOST` alone no longer skips the
+  assertion. Container deployments that relied on that must also set
+  `PENPOTTER_ALLOW_NON_LOOPBACK=1`.
+
+## Starting the server
+
+### stdio (default)
+
+The client spawns the binary and exchanges newline-delimited JSON-RPC on
+stdin/stdout. Only protocol frames go to stdout; everything else goes to stderr.
+
+```bash
+PENPOTTER_PENPOT_TOKEN=<token> ./target/release/penpotter-mcp-server
+```
+
+MCP client configuration (the generic `mcpServers` shape most clients use):
+
+```json
+{
+  "mcpServers": {
+    "penpotter": {
+      "command": "/absolute/path/to/penpotter-mcp-server",
+      "args": [],
+      "env": {
+        "PENPOTTER_PENPOT_TOKEN": "<token>"
+      }
+    }
+  }
+}
+```
+
+Protocol behaviour on stdio: `initialize`, `ping`, `tools/list` and `tools/call`
+are answered; notifications are never answered; undecodable input yields
+`-32700`, a non-object body or a message without a string `method` yields
+`-32600`, unknown methods `-32601`.
+
+### streamable HTTP
+
+```bash
+PENPOTTER_PENPOT_TOKEN=<token> ./target/release/penpotter-mcp-server --http
+PENPOTTER_TRANSPORT=http ./target/release/penpotter-mcp-server
+./target/release/penpotter-mcp-server --transport http
+```
+
+Once the listener is bound the server prints the ready line to **stderr**:
+
+```text
+[penpotter] http ready on http://127.0.0.1:3003/mcp (workspace: /path/to/cwd)
+```
+
+| Endpoint | Behaviour |
+|---|---|
+| `POST /mcp` | JSON-RPC: `initialize`, `ping`, `tools/list`, `tools/call` |
+| `GET /health` | `{"status":"ok","name":"penpotter","version":"0.1.0"}` (never authenticated) |
+| `GET`/`DELETE /mcp` | 405, JSON-RPC error `-32000` "method not allowed (stateless mode)" |
+| `GET /sse` | legacy HTTP+SSE: opens a session stream; the first event `endpoint` names `POST /messages?sessionId=<id>` |
+| `POST /messages?sessionId=<id>` | legacy HTTP+SSE: acknowledges a JSON-RPC message; its answer arrives on the session stream |
+
+Request rules for `POST /mcp`:
+
+- `Content-Type: application/json` is required (415 otherwise) and `Accept` must
+  list both `application/json` and `text/event-stream` (406 otherwise); both
+  gates run before the body is parsed.
+- A notification is acknowledged with `202 Accepted` and an empty body; batches
+  (JSON arrays) are rejected with 400 `-32600`; undecodable JSON yields 400
+  `-32700`; a body without a string `method` yields 400 `-32600`.
+- The answer is an SSE stream when `Accept` contains `text/event-stream` **and**
+  the request carries `_meta.progressToken`; otherwise it is a plain JSON
+  response.
+- The transport is stateless: an inbound `mcp-session-id` header is echoed,
+  never minted.
+
+Bearer auth: with `PENPOTTER_AUTH_TOKEN` set, `/mcp`, `/sse` and `/messages`
+require `Authorization: Bearer <token>` (timing-safe digest compare); `/health`
+stays open. `/sse` also requires `Accept: text/event-stream` (406 otherwise) and
+answers a new session with 503 when `PENPOTTER_SSE_MAX_SESSIONS` is reached.
+
+MCP client configuration for the HTTP transport:
+
+```json
+{
+  "mcpServers": {
+    "penpotter": {
+      "type": "http",
+      "url": "http://127.0.0.1:3003/mcp",
+      "headers": {
+        "Authorization": "Bearer <PENPOTTER_AUTH_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+### Command-line flags
+
+| Flag | Meaning |
+|---|---|
+| `--http` | select the streamable-HTTP transport |
+| `--transport http` / `--transport stdio` | explicit transport; any other value is a fatal startup error |
+| `--print-startup-report` | print the startup report as JSON and exit |
+| `<catalog-path>` | positional: load the tool catalog from this file instead of the embedded one |
+
+`--transport` wins over `--http` and over `PENPOTTER_TRANSPORT=http`; the default
+is stdio. The startup report contains the transport, the endpoint paths, bind
+host/port and `loopbackAssert`, the keep-alive settings, the ready line, the
+`/health` payload and the env-contract inventory (variable, role, default,
+source).
+
+Startup failures print `fatal: <reason>` to stderr and exit with code 1: an
+invalid `--transport`, a refused non-loopback bind host, an unreadable or invalid
+catalog file, an out-of-range `PORT` or a failing `bind`.
 
 ## Tools
 
@@ -46,29 +249,31 @@ constructed.
 | `penpot_create_rect` | `get-file` → `update-file` (`add-obj`) → `get-file` | `fileId`, `name`, `x`, `y`, `width`, `height` (required), `pageId`, `frameId` (optional) |
 | `penpot_set_shape_geometry` | `get-file` → `update-file` (`mod-obj`, Transit) → `get-file` | `fileId`, `shapeId` (required), `x`, `y`, `width`, `height` (at least one required, and a value must differ from the stored box) |
 
-Each Penpot tool posts to `<base>/api/rpc/command/<rpc>` with a kebab-case JSON body
+Each RPC tool posts to `<base>/api/rpc/command/<rpc>` with a kebab-case JSON body
 (`team-id`, `file-id`, `project-id`, `search-term`, `is-shared`) and the
 `Authorization: Token <token>` header. Unknown arguments are rejected with
-`contract.invalid_arguments`; a `name` must be 1-250 characters (Penpot's own
+`contract.invalid_arguments`; a `name` must be 1–250 characters (Penpot's own
 `name` schema); a blank optional `searchTerm` counts as absent. The seven
 `penpot_create_*` / `penpot_rename_*` / `penpot_duplicate_*` /
-`penpot_delete_*` tools mutate Penpot state; the remaining tools are reads. A
-successful answer is returned verbatim as JSON text.
+`penpot_delete_*` tools mutate Penpot state; the remaining RPC tools are reads.
+A successful answer is returned verbatim as JSON text.
 
 The five shape tools are *composite*: they read the file (`get-file`), project a
 bounded result and never return the raw file — a design file carries thousands
-of shapes. `penpot_list_shapes` answers `{fileId, revn, pages, totalShapes,
-matched, returned, truncated, shapes:[{id,type,name,pageId}]}` and
-`penpot_get_shape` answers one shape's identity, placement, box and `selrect`.
-A write sends one `update-file` change against the revision just read and then
-reads the file back: `penpot_rename_shape` answers `{…, name, observedName,
-verified, revnBefore, revnAfter}`, `penpot_create_rect` puts the rectangle into
-the given page and frame (default: the first page and its root frame, the nil
-UUID) and answers `{…, shapeId, pageId, frameId, verified, revnBefore,
-revnAfter}`.
+of shapes. `penpot_list_shapes` answers
+`{fileId, revn, pages, totalShapes, matched, returned, truncated, shapes:[{id,type,name,pageId}]}`
+and `penpot_get_shape` answers one shape's identity, placement, box and
+`selrect`. A write sends one `update-file` change against the revision just read
+and then reads the file back: `penpot_rename_shape` answers
+`{…, name, observedName, verified, revnBefore, revnAfter}`, `penpot_create_rect`
+puts the rectangle into the given page and frame (default: the first page and
+its root frame, the nil UUID) and refuses a `frameId` that belongs to another
+page; it answers `{…, shapeId, pageId, frameId, verified, revnBefore,
+revnAfter}`. A malformed `get-file` answer is reported as `upstream.protocol`
+rather than "shape not in file".
 
-Geometry (`penpot_set_shape_geometry`) moves or resizes one unrotated leaf
-shape and is the one write that is **Transit-encoded** (`application/transit+json`
+Geometry (`penpot_set_shape_geometry`) moves or resizes one unrotated leaf shape
+and is the one write that is **Transit-encoded** (`application/transit+json`
 body, JSON answer): that is the protocol Penpot's frontend speaks and the only
 way a `mod-obj` change can carry `selrect` and `points` — the stored geometry is
 typed as `Rect`/`Point` records (`rect?` is `(instance? Rect o)`), which a plain
@@ -77,85 +282,64 @@ shape found"), and the scalars `x`/`y`/`width`/`height` alone are accepted but
 leave `selrect` and `points` stale. The change therefore sets the box, the
 `Rect` record (`~#rect`) and the four `Point` records (`~#point`) in one
 `mod-obj`; the answer reports `verified` from the read-back. Rotated shapes and
-containers (frames, groups) are rejected. A malformed `get-file` answer is reported as
-`upstream.protocol` rather than "shape not in file", and `penpot_create_rect`
-refuses a `frameId` that belongs to another page.
-
-Errors map onto contract codes: `upstream.unauthorized` (401/403),
-`upstream.error` (other non-2xx, non-JSON success bodies, oversized or
-redirected answers; 5xx, 429 and transport timeouts are retryable — such
-tool-result texts end with ` (retryable)`), `upstream.transport_unavailable`
-(host unreachable or no client), `contract.configuration_missing` (no token) and
-`contract.configuration_invalid` (a token that cannot be sent in an HTTP
-header).
+containers (frames, groups) are rejected.
 
 The frozen catalog lives in `test-fixtures/tool-catalog.json` and is the same
 file the server embeds at compile time (`registration::CATALOG_JSON`), so the
-served `tools/list` projection *is* the published fixture. Tests assert the
-served projection equals the fixture, that the catalog names equal
-`PenpotCommand::ALL` plus `penpotter_info` and the five shape tools, and that each advertised
-`inputSchema` matches what the argument mapper accepts (properties, required
-keys, `name` limits).
+served `tools/list` projection *is* the published fixture (18 tools). Tests
+assert that the served projection equals the fixture, that the catalog names
+equal `PenpotCommand::ALL` plus `penpotter_info` and the five shape tools, and
+that every advertised `inputSchema` matches what the argument mapper accepts
+(properties, required keys, `name` limits).
 
-## Transports
+## Error contract
 
-- **stdio** (default): newline-delimited JSON-RPC; `initialize`, `ping`,
-  `tools/list`, `tools/call`; notifications stay unanswered; undecodable input
-  yields `-32700`, a non-object body or a message without a string `method`
-  yields `-32600` (same as HTTP), unknown methods `-32601`.
-- **streamable HTTP** (`--http` / `--transport http` / `PENPOTTER_TRANSPORT=http`):
-  `POST /mcp`, `GET /health`, `GET|DELETE /mcp` -> 405 `-32000`; batch bodies are
-  rejected with 400 `-32600`; notifications return 202 with an empty body; SSE
-  upgrade when `Accept` contains `text/event-stream` and `_meta.progressToken`
-  is present. `Accept` must contain both `application/json` and
-  `text/event-stream` (406 otherwise); `Content-Type` must be
-  `application/json` (415 otherwise).
-- **legacy HTTP+SSE**: `GET /sse` opens a session stream, `POST /messages`
-  acknowledges JSON-RPC messages whose answers arrive on that stream; session
-  count, idle timeout and lifetime are bounded.
+| Code | When |
+|---|---|
+| `contract.configuration_missing` | `PENPOTTER_PENPOT_TOKEN` is unset |
+| `contract.configuration_invalid` | a token that cannot be sent in an HTTP header |
+| `contract.invalid_arguments` | unknown or missing argument, invalid value, unknown shape/page |
+| `contract.unsupported_function` | unknown tool name |
+| `upstream.unauthorized` | Penpot answered 401/403 |
+| `upstream.transport_unavailable` | the host could not be reached (connection failure) or no HTTPS client is wired |
+| `upstream.error` | any other non-2xx, an undecodable or oversized (above 8 MiB) success body, or a redirected answer; 5xx, 429 and transport timeouts are retryable — such tool-result texts end with ` (retryable)` |
+| `upstream.protocol` | a 2xx answer whose shape is unreadable, e.g. a malformed `get-file` body |
 
-`--transport` accepts `http` or `stdio`; any other value is a fatal startup
-error.
+Every failed tool call is an MCP tool result with `isError: true`; the message
+carries the endpoint URL but never the token.
 
-Bearer auth: set `PENPOTTER_AUTH_TOKEN` and every HTTP endpoint requires
-`Authorization: Bearer <token>` (timing-safe digest compare).
+## Health and observability
 
-## Configuration
+- `GET /health` returns the service identity (unauthenticated).
+- `penpotter_info` returns server name, version and transport.
+- The ready line names the bound endpoint and workspace root.
+- If the HTTPS client cannot be constructed the process still starts and writes
+  a warning to stderr; the `penpot_*` tools then answer
+  `upstream.transport_unavailable`.
+- `--print-startup-report` prints the full startup configuration as JSON.
 
-| Variable | Default | Role |
-|---|---|---|
-| `PENPOTTER_PENPOT_TOKEN` | unset | Penpot access token (`Authorization: Token …`); required for every `penpot_*` call; ASCII without spaces/control characters |
-| `PENPOTTER_PENPOT_BASE_URL` | `https://design.penpot.app` | Penpot origin override |
-| `PENPOTTER_PENPOT_PATH_PREFIX` | `/api/rpc/command/` | RPC path prefix below the origin (normalized to `/…/`); set `/api/main/` for deployments that only serve the legacy route |
-| `PENPOTTER_PENPOT_TIMEOUT_MS` | `30000` | Penpot HTTP request timeout in milliseconds; a positive number wins, clamped to 100-120000 ms |
-| `PENPOTTER_BIND_HOST` | `127.0.0.1` | bind host; a non-loopback host is refused unless opted in |
-| `PENPOTTER_ALLOW_NON_LOOPBACK` | unset | operator opt-in (`1`/`true`) for a non-loopback bind host (containers) |
-| `PORT` | `3003` | HTTP listen port |
-| `PENPOTTER_WORKSPACE_ROOT` | cwd | workspace root |
-| `PENPOTTER_AUTH_TOKEN` | unset | enables bearer auth when set |
-| `PENPOTTER_TRANSPORT` | `stdio` | `http` selects the streamable-HTTP transport |
-| `PENPOTTER_SSE_KEEP_ALIVE_MS` | `15000` | SSE keepalive interval |
-| `PENPOTTER_SSE_MAX_SESSIONS` | `32` | max concurrent legacy SSE sessions |
-| `PENPOTTER_SSE_SESSION_IDLE_MS` | `900000` | legacy SSE idle timeout |
-| `PENPOTTER_SSE_SESSION_MAX_LIFETIME_MS` | `28800000` | legacy SSE absolute lifetime |
-| `KEEP_ALIVE_TIMEOUT_MS` | `65000` | HTTP keep-alive timeout (`headersTimeout` = +5000) |
+## Architecture
 
-The resolved bind host must be loopback (fail-closed): `0.0.0.0` or any other
-host is refused unless `PENPOTTER_ALLOW_NON_LOOPBACK=1` is set; with the opt-in
-the assertion is skipped and the report shows `loopbackAssert: false`.
+```text
+crates/
+  penpotter-core/           ports: ToolDispatcher, ToolCatalog, ProgressSink*, PenpotterError
+  penpotter-adapter-penpot/ Penpot REST API mapping behind the PenpotHttp port
+  penpotter-mcp-server/     protocol layer: wire, stdio, http (+auth/media/progress), sse, startup, registration, routing
+```
 
-**Breaking change:** before this release, setting `PENPOTTER_BIND_HOST` alone
-skipped the loopback assertion. Container deployments that relied on that must
-now also set `PENPOTTER_ALLOW_NON_LOOPBACK=1`.
+Crate direction: `penpotter-mcp-server` (composition root) → `penpotter-core`
+(ports) and `penpotter-adapter-penpot` (adapter) → `penpotter-core`. The adapter
+never opens a socket in its mapping code: the HTTP client sits behind the
+`PenpotHttp` port. `ReqwestTransport` (blocking reqwest, rustls, 30 s default
+timeout, redirects disabled, response capped at 8 MiB) is the wired
+implementation; the composition root falls back to `UnavailableTransport` when
+the client cannot be constructed.
 
-`--print-startup-report` prints the startup report (transport, endpoints, bind,
-keep-alive, ready line, health payload, env inventory) using the transport that
-was actually selected; the pinned copy lives in
-`crates/penpotter-mcp-server/tests/compat/startup-report.json`.
+## Development
 
-## Build and test
-
-All cargo invocations go through `tools/cargo-low.cmd` (BelowNormal priority):
+Cargo invocations from agent threads go through `tools/cargo-low.cmd`
+(BelowNormal priority, Windows); elsewhere use `cargo` directly with the same
+arguments:
 
 ```bash
 CARGO_PROFILE_DEV_DEBUG=0 ./tools/cargo-low.cmd build --workspace
@@ -163,49 +347,57 @@ CARGO_PROFILE_DEV_DEBUG=0 ./tools/cargo-low.cmd test --workspace --no-fail-fast
 CARGO_PROFILE_DEV_DEBUG=0 ./tools/cargo-low.cmd clippy --workspace --all-targets -- -D warnings
 ```
 
-`catalog-dump` prints the embedded tool catalog as pretty JSON.
+`catalog-dump` prints the embedded tool catalog as pretty JSON; the catalog
+fixture (`test-fixtures/tool-catalog.json`) is the single source of truth and is
+checked against the adapter by the mapper drift tests.
 
-## Change-protocol spike
+## Appendix: penpotter-spike diagnostics
 
-`penpotter-spike` proves that a file can be read and changed through the RPC API
-alone (no browser, no plugin, no Penpot MCP bridge):
+`penpotter-spike` drives the same adapter from the command line to prove that a
+file can be read and changed through the RPC API alone (`get-file` →
+`update-file` → read back) and to inspect a live deployment. It uses the same
+environment variables as the server (`PENPOTTER_PENPOT_TOKEN` is required).
+Subcommands are positional, so a sandbox network allowlist can cover `program` +
+`subcommand`:
 
-```bash
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike read <file-id>
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike rename <file-id> "Spike Rectangle"
-```
+| Subcommand | Purpose |
+|---|---|
+| `probe` | which RPC path prefix answers |
+| `probe-rpcs` | empty bodies: which parameters Penpot names as missing |
+| `probe-history` | empty bodies: which file-history RPC names exist |
+| `probe-shapes [file-id]` | candidate RPC bodies with random UUIDs (validation only); with a file id also candidate `add-obj` changes |
+| `inspect <file-id>` | structure inventory of a `get-file` answer |
+| `shapes <file-id>` | list addressable shapes (id, type, name, page) |
+| `read <file-id>` | revision, pages and the shape a change would address |
+| `rename <file-id> <name>` | one `mod-obj` set(name) change plus read-back verification |
+| `create-rect <file-id>` | one `add-obj` rectangle: create, read back, remove (scratch file only) |
+| `list-shapes <file-id>` | `penpot_list_shapes` through the tool layer (read-only) |
+| `get-shape <file-id> <shape-id>` | `penpot_get_shape` through the tool layer (read-only) |
+| `add-rect <file-id> <name> <x> <y> <width> <height>` | `penpot_create_rect` through the tool layer |
+| `rename-shape <file-id> <shape-id> <name>` | `penpot_rename_shape` through the tool layer |
+| `set-geometry <file-id> <shape-id> <key>=<value> ...` | `penpot_set_shape_geometry` (`x`, `y`, `width`, `height`) |
+| `raw-shape <file-id> <shape-id>` | the stored object of one shape |
+| `set-attr <file-id> <shape-id> <attr>=<json> ...` | one `mod-obj` with one `set` per argument (diagnostic, sends whatever it is given) |
+| `snapshots <file-id>` | saved versions (`get-file-snapshots`, read-only) |
+| `snapshot <file-id> <snapshot-id>` | summarize one saved version (`get-file-snapshot`, read-only) |
+| `snapshot-params <file-id>` | `restore-file-snapshot` with only the file id (validation) |
+| `restore-snapshot <file-id> <snapshot-id>` | restore a saved version and read the file back |
+| `transit-tags <file-id>` | the record tags Penpot's Transit writer emits (read-only) |
+| `transit-probe <file-id> <shape-id> <rect-tag> <point-tag>` | one Transit geometry change with explicit tags |
+| `reg-probe <file-id> <shape-id>` | `mod-obj` x/y/width/height followed by `reg-objects` |
 
-`inspect <file-id>` dumps the structure inventory of a `get-file` answer
-(typed keys, first entries) and `shapes <file-id>` lists the addressable
-shapes (id, type, name, page). A live Penpot 2.17/2.20 answer carries the pages
-under `data.pagesIndex` (camelCase) and the page ids in `data.pages`; the parser
-accepts `pagesIndex`, `pages-index` and an array of page objects.
+### Live findings (design.penpot.app, verified)
 
-`probe` calls `get-teams` once per known path prefix (`/api/rpc/command/` and
-`/api/main/`) and prints the HTTP status, so a 404 immediately shows which route
-the deployment serves. `read <file-id>` alone is read-only (revision, pages, first
-editable shape); `rename <file-id> <name>` sends one `update-file` with a single `mod-obj`
-`set` operation and verifies the result by reading the file back.
+- **Path prefix:** `/api/rpc/command/<rpc>` answers; `/api/main/<rpc>` returns
+  HTTP 404. The adapter defaults to `/api/rpc/command/`.
+- **Content negotiation:** the API supports `application/json` and
+  `application/transit+json`; **transit is the default**. The transport sends
+  `Accept: application/json`, otherwise Penpot answers Transit-encoded bodies.
+  Only the geometry write sends a Transit request body (tags `~#rect`, `~#point`
+  — `transit-tags` lists them).
+- **RPC body keys** (from Penpot's own `params-validation`):
 
-`probe-shapes` sends the adapter's own candidate bodies with random UUIDs to
-every RPC (nothing can be found or modified) and reports whether Penpot's
-validation accepted the key set. `inspect <file-id>` prints the structure
-inventory of a `get-file` answer (keys and types of top-level, `data`, and the
-first entry of every collection) — used when a deployment's answer shape
-differs from the expected one.
-
-Observed on design.penpot.app (2026-12-28): `data.pages` is an array of page
-**ids**, not of page objects, and the pages themselves live in another key; the
-parser therefore still distinguishes the shapes and `inspect` names the key
-that carries the objects.
-
-## RPC body keys (verified against a live instance)
-
-Penpot answers a `params-validation` error naming the parameters a body is
-missing, so the probe modes pin the key set without guessing:
-
-| RPC | keys (from Penpot's own validation) |
+| RPC | keys |
 |---|---|
 | `get-file` | `id` |
 | `get-project-files` | `project-id` |
@@ -220,200 +412,28 @@ missing, so the probe modes pin the key set without guessing:
 | `rename-project` | `name`, `id` |
 | `delete-project` | `id` |
 | `update-file` | `id`, `session-id`, `revn`, `vern`, `changes` |
-
-The API answers **Transit** (`application/transit+json`) unless the client asks
-for `Accept: application/json`; the transport sends that header, so every body
-the adapter parses is plain JSON.
-
-Probe modes of `penpotter-spike`:
-
-```bash
-# which path prefix the deployment serves (read-only)
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe
-# empty bodies: Penpot names the required parameters of every RPC (read-only)
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe-rpcs
-# the adapter's candidate bodies with random UUIDs: is the key set accepted?
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe-shapes
-```
-
-`probe-shapes` sends identifiers that do not exist, so no call can find or
-modify anything; a line marked `BODY-SHAPE MISMATCH` means the adapter's key set
-still differs from what the instance validates. Every RPC body the adapter
-builds passed that validation on design.penpot.app (2026-12-28).
-
-`probe-shapes <file-id>` additionally sends candidate `add-obj` changes to
-`update-file` for that file and prints Penpot's answer to each. **Point it at a
-scratch file only:** an accepted candidate bumps the file's revision (see the
-`add-obj` section below).
-
-## File history (saved versions)
-
-Penpot keeps *snapshots* of a file (the History tab). `penpotter-spike
-probe-history` sends empty bodies to candidate history RPC names; on
-design.penpot.app these exist:
-
-| RPC | keys (from Penpot's own validation) |
-|---|---|
-| `get-file-snapshots` | `file-id` (read-only list) |
-| `get-file-snapshot` | `file-id`, `id` (read-only preview of one version) |
-| `update-file-snapshot` | `file-id`, … |
-| `create-file-snapshot` | `file-id`, … |
-| `delete-file-snapshot` | `file-id`, … |
-| `lock-file-snapshot` | `file-id`, … |
-| `unlock-file-snapshot` | `file-id`, … |
+| `get-file-snapshots` | `file-id` |
+| `get-file-snapshot` | `file-id`, `id` |
 | `restore-file-snapshot` | `file-id`, `id` |
 
-`restore-file-version`, `restore-file` and `get-file-versions` do not exist.
-A snapshot list answer carries `id`, `revn`, `label` (`internal/snapshot/<revn>`
-for the automatic versions), `createdAt`, `createdBy` and `deletedAt`.
-`restore-file-snapshot` answers HTTP 204 without a body, starts a new revision
-and sets a fresh `vern`, so the restored content is read back with `get-file`.
+- **Change protocol:** `update-file` applies a `changes` vector against the
+  `revn`/`vern` just read plus a `session-id` (UUID v4); it answers without a
+  revision, so every write is verified by reading the file back. Changes are
+  validated before file state is looked at — a change naming a non-existent page
+  can still bump the revision. **Point write probes at a scratch file only.**
+- **Answer shapes:** pages live in `data.pagesIndex` (camelCase object keyed by
+  page id) while `data.pages` holds page ids; shapes come back in camelCase
+  (`frameId`, `parentId`, `pageId`, `transformInverse`). The parser accepts
+  `pagesIndex`, `pages-index` and an array of page objects.
+- **`add-obj`** requires the full object map: `x`, `y`, `width`, `height`,
+  `selrect` (`x`, `y`, `width`, `height`, `x1`, `y1`, `x2`, `y2`), `points`,
+  `transform`, `transform-inverse`, `frame-id`, `parent-id`.
+- **File history:** `restore-file-snapshot` restores a saved version (HTTP 204),
+  starts a new revision and sets a fresh `vern`; read the file back to see the
+  restored content. `restore-file-version` / `get-file-versions` do not exist.
+- **Geometry records:** `selrect` and `points` are typed records; only a
+  Transit-encoded body with the short tags `rect`/`point` is accepted.
 
-```bash
-# which file-history RPC names exist (empty bodies, validation only)
-./target/debug/penpotter-spike probe-history
-# the saved versions of a file (read-only)
-./target/debug/penpotter-spike snapshots <file-id>
-# one saved version, summarized like the file read (read-only)
-./target/debug/penpotter-spike snapshot <file-id> <snapshot-id>
-# what restore-file-snapshot needs besides the file id (validation only)
-./target/debug/penpotter-spike snapshot-params <file-id>
-# restore a saved version and read the file back
-./target/debug/penpotter-spike restore-snapshot <file-id> <snapshot-id>
-```
+## License
 
-Restoring is a write: it adds a revision to the file's history, so point it at
-a file whose history you really want to change.
-
-The semantic shape tools run through the same entry point:
-
-```bash
-# read-only: the penpot_list_shapes / penpot_get_shape projections
-./target/debug/penpotter-spike list-shapes <file-id>
-./target/debug/penpotter-spike get-shape <file-id> <shape-id>
-# writes (scratch file only): create a rect, rename a shape, read back
-./target/debug/penpotter-spike add-rect <file-id> <name> <x> <y> <width> <height>
-./target/debug/penpotter-spike rename-shape <file-id> <shape-id> <name>
-# geometry through the tool layer (scratch file only): one Transit mod-obj
-./target/debug/penpotter-spike set-geometry <file-id> <shape-id> x=60
-# diagnostics: the stored object of one shape; one mod-obj with one set per argument
-./target/debug/penpotter-spike raw-shape <file-id> <shape-id>
-./target/debug/penpotter-spike set-attr <file-id> <shape-id> x=60 "selrect={\"x\":60}"
-```
-
-`set-attr` is how F-P6-1 was bisected: `x=60` alone answers HTTP 200 and leaves
-the stored `selrect`/`points` at the old values, while a JSON `selrect` or
-`points` value is rejected. It is a diagnostic, not a tool — it sends whatever
-it is given.
-
-Transit diagnostics: `transit-tags <file-id>` reads the file with
-`Accept: application/transit+json` and lists the tags Penpot's Transit writer
-emits (`rect`, `point`, `shape`, `matrix`, …); the deployment's Transit reader
-understands the same short names. `transit-probe <file-id> <shape-id>
-<rect-tag> <point-tag>` sends one geometry change with those tags and prints
-the verbatim answer — with `rect` and `point` it answers HTTP 200 and the
-read-back shows the new box, `selrect` and `points`.
-
-A `get-file` answer carries the pages either as `data.pages-index` (object keyed
-by page id) or as `data.pages` (array of page objects); `objects` may be a map
-or an array. Both shapes are parsed; an unexpected answer prints a typed key
-inventory (`top-level:` / `data:` / `data.pages[0]:`) instead of failing blind.
-
-## Change protocol (design edits without a browser)
-
-The REST API edits files through *changes* (event sourcing): `get-file` returns
-the file with its `revn`/`vern`, and `update-file` applies a vector of changes
-against exactly that revision. `crates/penpotter-adapter-penpot/src/files.rs`
-holds the mapping half of that protocol (`parse_revision`, `pages`,
-`select_shape`, `mod_obj_set`, `update_file_body`, `new_session_id`); the spike
-runner `penpotter-spike` uses it to prove the round trip end to end.
-
-```bash
-# read-only: print revision, pages and the shape a change would address
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike read <file-id>
-
-# write: rename one shape via one `mod-obj` change and verify by reading back
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike rename <file-id> "Spike Rectangle"
-```
-
-The run is deliberately conservative: exactly one attribute (`name`) of one
-shape, idempotent (`set`, never increment) and minimal in scope, and the effect
-is verified by a second `get-file`. `update-file` needs a `session-id` (UUID v4
-minted per run) and the `revn`/`vern` read immediately before, so a concurrent
-edit makes Penpot reject the change instead of silently overwriting it.
-
-The same binary is the place to check the remaining unknowns against a real
-instance: whether Penpot accepts the `mod-obj`/`set` shape as sent, and whether
-`add-obj` (new shapes) and `duplicate-file` need further parameters.
-
-### Live findings (2026-12-28, design.penpot.app)
-
-- **Path prefix:** `/api/rpc/command/<rpc>` answers; `/api/main/<rpc>` returns
-  HTTP 404 (`null`). The adapter defaults to `/api/rpc/command/`.
-- **Content negotiation:** the API supports `application/json` and
-  `application/transit+json`; **transit is the default**. The transport now
-  sends `Accept: application/json`, otherwise Penpot answers Transit-encoded
-  bodies (`["^ ","~:type",...]`) that this adapter does not decode.
-- **Parameter names are RPC-specific, and all settled live:** `get-file`,
-  `rename-file`, `delete-file`, `duplicate-file` and `delete-project` take `id`,
-  `get-project-files` and `rename-project` take `project-id`, `create-file`
-  takes `project-id` + `name`, `get-projects`/`search-files`/`create-project`
-  take `team-id`. `penpotter-spike probe-rpcs` sends an empty body to every RPC
-  and prints Penpot's `params-validation` message, which names the required
-  parameters; `probe-shapes` then confirms the adapter's own key sets.
-
-```bash
-PENPOTTER_PENPOT_TOKEN=<token> ./target/debug/penpotter-spike probe-rpcs
-```
-
-### `add-obj` (new shapes) — what the live instance validated
-
-- `update-file` validates `changes` before it touches the file, so an
-  incomplete change answers `params-validation` and names the offending key:
-  - a minimal `obj` (no geometry) → `invalid params for update-file (obj)`,
-    `:in [:changes 0 :obj :x]`, schema `:app.common.schema/number`, so `x`, `y`,
-    `width` and `height` are required;
-  - with `x`/`y`/`width`/`height` only → `:in [:changes 0 :obj :selrect]`,
-    schema `:map {:title "RectAttrs"} [:x …]`, so `selrect` is required too.
-- A complete candidate is accepted (HTTP 200):
-  `{"type":"add-obj","id":<shape>,"page-id":<page>,"frame-id":<frame>,"obj":{…}}`
-  where `obj` carries `id`, `type`, `name`, `frame-id`, `parent-id`, `x`, `y`,
-  `width`, `height`, `rotation`, `selrect` (`x`,`y`,`width`,`height`,`x1`,`y1`,
-  `x2`,`y2`), `points` (the four corner points), `transform` and
-  `transform-inverse` (`a`,`b`,`c`,`d`,`e`,`f`).
-- `get-file` answers shapes in **camelCase** (`frameId`, `parentId`, `pageId`,
-  `transformInverse`, `constraintsH`/`constraintsV`); the request decoder
-  accepts both spellings, so the kebab-case change body is safe.
-- **A page id that does not exist is no safety net.** Penpot answered HTTP 200
-  to the complete candidate and bumped the file's revision, without leaving a
-
-
-### `add-obj` proven end to end (2026-12-28, scratch file)
-
-`penpotter-spike create-rect <file-id>` runs the whole round trip on the first
-page of a file: `add-obj` a 120×80 rectangle into the page's root frame (the
-nil UUID), read the file back (shape present, geometry equal, the root frame
-lists the new id), remove it with `del-obj` and read the file back again (shape
-gone). Every accepted change bumps the revision, so point it at a scratch file.
-
-Observed on the scratch copy `e7772416-…`:
-
-```text
-add-obj on file e7772416-… revn=68 vern=0 page=bbaec273-… frame=00000000-… obj=504d1d14-…
-update-file -> no revision in the answer
-read-back: revn=69 shape present: id=504d1d14-… type=rect name="penpotter rect" x=0 y=0 width=120 height=80 (geometry matches)
-parent frame lists the new shape: true
-del-obj -> no revision in the answer
-read-back: revn=70 shape present: no
-VERDICT: add-obj created the rectangle with the sent geometry, del-obj removed it
-```
-
-The camelCase object map the adapter sends (`files::rect_object`) is stored and
-answered back unchanged; `del-obj` carries `type`, `id` and `page-id`.
-
-`penpotter-spike list-shapes <file-id>` and `get-shape <file-id> <shape-id>` run
-the read-only semantic tools (`penpot_list_shapes`, `penpot_get_shape`) through
-the same adapter entry point the MCP server uses — the smoke test that they
-answer compact projections on a real file (2097 shapes → 50 returned with the
-page list, one shape's placement and box) instead of the raw `get-file` answer.
-
+MIT — see `LICENSE`.
