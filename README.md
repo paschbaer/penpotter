@@ -51,7 +51,8 @@ Bearer auth: set `PENPOTTER_AUTH_TOKEN` and every HTTP endpoint requires
 
 | Variable | Default | Role |
 |---|---|---|
-| `PENPOTTER_BIND_HOST` | `127.0.0.1` | bind host; an explicit value is the container opt-out and skips the loopback assertion |
+| `PENPOTTER_BIND_HOST` | `127.0.0.1` | bind host; a non-loopback host is refused unless opted in |
+| `PENPOTTER_ALLOW_NON_LOOPBACK` | unset | operator opt-in (`1`/`true`) for a non-loopback bind host (containers) |
 | `PORT` | `3003` | HTTP listen port |
 | `PENPOTTER_WORKSPACE_ROOT` | cwd | workspace root |
 | `PENPOTTER_AUTH_TOKEN` | unset | enables bearer auth when set |
@@ -62,8 +63,9 @@ Bearer auth: set `PENPOTTER_AUTH_TOKEN` and every HTTP endpoint requires
 | `PENPOTTER_SSE_SESSION_MAX_LIFETIME_MS` | `28800000` | legacy SSE absolute lifetime |
 | `KEEP_ALIVE_TIMEOUT_MS` | `65000` | HTTP keep-alive timeout (`headersTimeout` = +5000) |
 
-A defaulted bind host must be loopback (fail-closed); `0.0.0.0` or any other
-host is refused unless set explicitly.
+The resolved bind host must be loopback (fail-closed): `0.0.0.0` or any other
+host is refused unless `PENPOTTER_ALLOW_NON_LOOPBACK=1` is set; with the opt-in
+the assertion is skipped and the report shows `loopbackAssert: false`.
 
 `--print-startup-report` prints the startup report (transport, endpoints, bind,
 keep-alive, ready line, health payload, env inventory); the pinned copy lives in

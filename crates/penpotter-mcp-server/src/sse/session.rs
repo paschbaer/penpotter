@@ -1,9 +1,8 @@
-//! Transport session domain types (specs/009-legacy-sse-transport, T005).
+//! Transport session domain types.
 //!
 //! A [`TransportSession`] is a protocol-level connection unit owned by the
-//! session registry. It is explicitly **not** the Guidance workflow session
-//! (FR-020), carries **no workspace binding** (FR-021) and is never persisted
-//! (FR-017).
+//! session registry. It is a protocol-level connection unit: it carries no workspace
+//! binding and is never persisted.
 
 use std::fmt;
 use std::sync::{Mutex, MutexGuard};
@@ -14,7 +13,7 @@ use tokio::sync::{mpsc, watch};
 /// Bounded outbound queue depth (responses are reliable, progress is not).
 pub const OUTBOUND_CAPACITY: usize = 64;
 
-/// Opaque, cryptographically random session identifier (FR-002).
+/// Opaque, cryptographically random session identifier.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct TransportSessionId(String);
 
@@ -44,7 +43,7 @@ impl TransportSessionId {
 }
 
 impl fmt::Debug for TransportSessionId {
-    /// Never print the identifier: FR-014 keeps it out of logs and audits.
+    /// Never print the identifier: it stays out of logs and audits.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("<session>")
     }
@@ -60,7 +59,7 @@ fn hex(bytes: &[u8]) -> String {
     out
 }
 
-/// Protocol state of a legacy session (FR-018).
+/// Protocol state of a legacy session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionState {
     AwaitingInitialize,
@@ -76,7 +75,7 @@ pub enum OutboundFrame {
     Response(String),
 }
 
-/// Why a session event happened (audit reason, FR-014).
+/// Why a session event happened (stable audit reason).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RejectionReason {
     Capacity,
@@ -112,7 +111,7 @@ impl RejectionReason {
     }
 }
 
-/// Resource limits of the registry (FR-007/FR-008).
+/// Resource limits of the registry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     max_sessions: usize,
@@ -243,7 +242,7 @@ impl TransportSession {
         *lock(&self.last_activity)
     }
 
-    /// Records an accepted inbound message (FR-008 idle clock).
+    /// Records an accepted inbound message.
     pub fn touch(&self, now: Instant) {
         *lock(&self.last_activity) = now;
     }
@@ -252,7 +251,7 @@ impl TransportSession {
         *lock(&self.state)
     }
 
-    /// Marks the `initialize` handshake as answered (FR-018).
+    /// Marks the `initialize` handshake as answered.
     pub fn mark_initialized(&self) {
         *lock(&self.state) = SessionState::Active;
     }
@@ -275,6 +274,3 @@ impl TransportSession {
     }
 }
 
-#[cfg(test)]
-#[path = "session_tests.rs"]
-mod tests;

@@ -1,7 +1,8 @@
 //! penpotter-mcp-server binary — composition root: MCP transports over the
 //! ToolDispatcher port with the frozen-catalog tool surface.
 //!
-//! Entry selection:\n//! - stdio (default) — the transcript-loop transport,
+//! Entry selection:
+//! - stdio (default) — the transcript-loop transport,
 //! - streamable HTTP — via `--http` / `--transport http` or
 //!   `PENPOTTER_TRANSPORT=http`,
 //! - `--print-startup-report` — emits the startup report JSON (field-for-field

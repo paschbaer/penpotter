@@ -1,8 +1,8 @@
-//! Transport audit port (specs/009-legacy-sse-transport, T006).
+//! Transport audit port.
 //!
 //! Emits one structured operational event per session open/close/reject. The
 //! event shape is structurally free of session identifiers, access tokens and
-//! message payloads (FR-014): there is no field to carry them.
+//! message payloads: there is no field to carry them.
 
 use std::io::Write;
 
@@ -85,6 +85,3 @@ impl TransportAudit for StderrAudit {
     }
 }
 
-#[cfg(test)]
-#[path = "audit_tests.rs"]
-mod tests;

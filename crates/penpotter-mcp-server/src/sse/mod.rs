@@ -1,4 +1,4 @@
-//! Legacy HTTP+SSE transport (specs/009-legacy-sse-transport).
+//! Legacy HTTP+SSE transport.
 //!
 //! Additive transport alongside the streamable-HTTP endpoint: `GET /sse` opens
 //! a session stream and `POST /messages` acknowledges JSON-RPC messages whose

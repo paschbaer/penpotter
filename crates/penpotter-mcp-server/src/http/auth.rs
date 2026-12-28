@@ -1,4 +1,4 @@
-//! Bearer-auth primitives shared by every HTTP endpoint (specs/009 T004).
+//! Bearer-auth primitives shared by every HTTP endpoint.
 //!
 //! Extracted from `http.rs`; the only semantic change is that `authorized`
 //! takes the expected token instead of the whole `HttpState`, so the legacy SSE

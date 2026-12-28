@@ -20,7 +20,8 @@ pub trait MessageDispatch: Send + Sync {
     fn dispatch(&self, msg: &Value, sink: Option<ProgressSinkFactory>) -> Option<Value>;
 }
 
-/// Production adapter over the shared wire dispatch. No second execution path:\n/// the catalog and the dispatcher are the same handles the streamable-HTTP
+/// Production adapter over the shared wire dispatch. No second execution path:
+/// the catalog and the dispatcher are the same handles the streamable-HTTP
 /// transport uses.
 pub struct WireDispatch {
     dispatcher: Arc<dyn ToolDispatcher>,
@@ -38,3 +39,7 @@ impl MessageDispatch for WireDispatch {
         crate::wire::handle_request_with_progress(&self.tools, &self.dispatcher, msg, sink)
     }
 }
+
+#[cfg(test)]
+#[path = "dispatch_tests.rs"]
+mod tests;

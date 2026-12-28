@@ -14,9 +14,14 @@ pub fn env_contract() -> Value {
             "source": "startup.rs (PORT, unparsable/empty/0 -> 3003)",
         },
         "PENPOTTER_BIND_HOST": {
-            "role": "bind host override (operator opt-in for containers)",
+            "role": "bind host; non-loopback hosts require PENPOTTER_ALLOW_NON_LOOPBACK",
             "default": "127.0.0.1",
-            "source": "startup.rs (assert_loopback fail-closed unless explicitly set)",
+            "source": "startup.rs (assert_loopback fail-closed unless opted in)",
+        },
+        "PENPOTTER_ALLOW_NON_LOOPBACK": {
+            "role": "operator opt-in (1/true) allowing a non-loopback bind host",
+            "default": false,
+            "source": "startup.rs (env_flag)",
         },
         "PENPOTTER_WORKSPACE_ROOT": {
             "role": "workspace root",
@@ -65,7 +70,7 @@ pub fn env_contract() -> Value {
 /// health payload and the env inventory.
 pub fn startup_report(cfg: &StartupConfig, health: &Value) -> Value {
     json!({
-        "transport": "http",
+        "transport": cfg.transport.as_str(),
         "endpoints": { "mcp": "/mcp", "health": "/health" },
         "bind": {
             "host": cfg.bind_host,

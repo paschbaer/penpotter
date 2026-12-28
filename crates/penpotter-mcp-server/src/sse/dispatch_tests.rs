@@ -1,9 +1,10 @@
-//! Unit tests for the dispatcher port (T007).
+//! Unit tests for the dispatcher port.
 
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+use penpotter_core::progress::ProgressSink;
 use serde_json::json;
 
 #[derive(Default)]
@@ -44,7 +45,7 @@ fn the_port_forwards_the_progress_token_to_the_factory() {
         &msg,
         Some(Arc::new(|token: Value| {
             let _ = token;
-            Arc::new(|_event| {})
+            Arc::new(|_event| {}) as ProgressSink
         })),
     );
 

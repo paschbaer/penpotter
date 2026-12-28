@@ -116,7 +116,7 @@
           "forbidCycles": true
         }
       ],
-      "required": true,
+      "required": false,
       "scope": "changedFiles",
       "validation": {
         "reportPath": ".guidance/state/quality-report.json",

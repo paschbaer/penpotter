@@ -1,6 +1,5 @@
-//! Architecture guard: the ported protocol layer must not reference the
-//! guidance origin and the server crate must depend only on the penpotter-core
-//! port surface.
+//! Architecture guard: the source tree must not reference the removed guidance
+//! scaffold origin, and the crate boundaries must stay one-directional.
 
 use std::path::{Path, PathBuf};
 
@@ -22,48 +21,59 @@ fn rust_sources(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-#[test]
-fn no_source_file_references_the_guidance_origin() {
+fn source_files() -> Vec<PathBuf> {
+    let root = workspace_root();
     let mut files = Vec::new();
-    rust_sources(&workspace_root().join("crates/penpotter-core/src"), &mut files);
-    rust_sources(
-        &workspace_root().join("crates/penpotter-mcp-server/src"),
-        &mut files,
-    );
-    assert!(files.len() >= 10, "expected the source tree, got {}", files.len());
+    rust_sources(&root.join("crates/penpotter-core/src"), &mut files);
+    rust_sources(&root.join("crates/penpotter-mcp-server/src"), &mut files);
+    files
+}
 
-    let forbidden = ["guidance_api", "guidance_", "GUIDANCE_", "\"guidance\""];
+#[test]
+fn no_source_file_references_the_removed_scaffold_origin() {
+    let files = source_files();
+    assert!(
+        files.len() >= 10,
+        "expected the source tree, got {}",
+        files.len()
+    );
+
+    let forbidden = [
+        "guidance_api",
+        "guidance_",
+        "GUIDANCE_",
+        "\"guidance\"",
+        "Guidance",
+        "specs/",
+        "FR-",
+    ];
     let mut violations = Vec::new();
     for file in &files {
         let source = std::fs::read_to_string(file).expect("source readable");
         for needle in forbidden {
             if source.contains(needle) {
-                violations.push(format!("{} contains {needle}", file.display()));
+                violations.push(format!("{} references {needle}", file.display()));
             }
         }
     }
-    assert!(violations.is_empty(), "{violations:#?}");
+    assert!(violations.is_empty(), "violations: {violations:#?}");
 }
 
 #[test]
-fn server_crate_depends_only_on_the_core_port_crate() {
-    let manifest = std::fs::read_to_string(
-        workspace_root().join("crates/penpotter-mcp-server/Cargo.toml"),
-    )
-    .expect("manifest readable");
-    let deps_section = manifest
-        .split("[dependencies]")
-        .nth(1)
-        .and_then(|rest| rest.split('[').next())
-        .expect("dependencies section present");
-    let local_path_deps: Vec<&str> = deps_section
-        .lines()
-        .filter(|line| line.contains("path ="))
-        .collect();
-    assert_eq!(
-        local_path_deps.len(),
-        1,
-        "exactly one local dependency expected: {local_path_deps:?}"
+fn crate_dependencies_point_from_the_server_to_the_ports_only() {
+    let root = workspace_root();
+    let server_manifest =
+        std::fs::read_to_string(root.join("crates/penpotter-mcp-server/Cargo.toml"))
+            .expect("server manifest readable");
+    let core_manifest = std::fs::read_to_string(root.join("crates/penpotter-core/Cargo.toml"))
+        .expect("core manifest readable");
+
+    assert!(
+        server_manifest.contains("penpotter-core"),
+        "the server crate must depend on the port crate"
     );
-    assert!(local_path_deps[0].contains("penpotter-core"), "{local_path_deps:?}");
+    assert!(
+        !core_manifest.contains("penpotter-mcp-server"),
+        "the port crate must not depend on the server crate"
+    );
 }

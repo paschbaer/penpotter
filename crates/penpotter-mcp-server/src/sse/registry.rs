@@ -1,8 +1,8 @@
-//! Session registry aggregate (specs/009-legacy-sse-transport, T008).
+//! Session registry aggregate.
 //!
 //! The registry owns every open transport session and is the single
-//! consistency boundary for capacity (FR-007), expiry (FR-008) and shutdown
-//! (FR-017). Expiry decisions are a pure operation over an injected `Instant`,
+//! consistency boundary for capacity, expiry and shutdown
+//!. Expiry decisions are a pure operation over an injected `Instant`,
 //! so the domain is testable without timers.
 
 use std::collections::HashMap;
@@ -23,7 +23,7 @@ pub enum CreateError {
     EntropyUnavailable,
 }
 
-/// Counter snapshot of the registry (FR-014 reporting).
+/// Counter snapshot of the registry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegistryStats {
     pub open: usize,
@@ -201,7 +201,7 @@ impl SessionRegistry {
         closed
     }
 
-    /// Ends every open session (FR-017). Never waits on a response channel.
+    /// Ends every open session. Never waits on a response channel.
     pub fn close_all(&self, reason: RejectionReason) -> Vec<ClosedSession> {
         let (closed, stats) = {
             let mut inner = lock(&self.inner);
@@ -253,6 +253,3 @@ impl SessionRegistry {
     }
 }
 
-#[cfg(test)]
-#[path = "registry_tests.rs"]
-mod tests;

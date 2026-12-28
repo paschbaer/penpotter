@@ -26,17 +26,6 @@ pub fn parse_error_frame() -> Value {
     })
 }
 
-/// True when the frozen catalog offers `name` (tools/list surface).
-fn catalog_offers(tools: &Value, name: &str) -> bool {
-    tools
-        .as_array()
-        .map(|list| {
-            list.iter()
-                .any(|t| t.get("name").and_then(|n| n.as_str()) == Some(name))
-        })
-        .unwrap_or(false)
-}
-
 /// Dispatch ONE decoded JSON-RPC message. Returns `None` for notifications
 /// (silence), otherwise the response frame.
 pub fn handle_request(
@@ -79,30 +68,14 @@ pub fn handle_request_with_progress(
         }),
         "tools/call" => {
             let name = req["params"]["name"].as_str().unwrap_or("").to_string();
-            if !catalog_offers(tools, &name) {
-                json!({
-                    "jsonrpc": "2.0",
-                    "id": id,
-                    "result": {
-                        "content": [{
-                            "text": format!(
-                                "internal_error: tool {name} is outside the transcript shim surface"
-                            ),
-                            "type": "text",
-                        }],
-                        "isError": true,
-                    },
-                })
-            } else {
-                let args = req["params"]["arguments"].clone();
-                let meta = req["params"]["_meta"].clone();
-                let sink = match (progress_token(req), sink_factory) {
-                    (Some(token), Some(factory)) => Some(factory(token)),
-                    _ => None,
-                };
-                let result = dispatcher.call(&name, &args, &meta, sink);
-                json!({ "jsonrpc": "2.0", "id": id, "result": result })
-            }
+            let args = req["params"]["arguments"].clone();
+            let meta = req["params"]["_meta"].clone();
+            let sink = match (progress_token(req), sink_factory) {
+                (Some(token), Some(factory)) => Some(factory(token)),
+                _ => None,
+            };
+            let result = dispatcher.call(&name, &args, &meta, sink);
+            json!({ "jsonrpc": "2.0", "id": id, "result": result })
         }
         other => json!({
             "jsonrpc": "2.0",

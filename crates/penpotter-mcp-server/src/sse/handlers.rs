@@ -1,4 +1,4 @@
-//! Legacy HTTP+SSE handlers (specs/009-legacy-sse-transport, T011).
+//! Legacy HTTP+SSE handlers.
 //!
 //! `GET /sse` opens the session stream and announces the message endpoint;
 //! `POST /messages` acknowledges JSON-RPC messages and delivers their answers on
@@ -202,12 +202,12 @@ pub async fn post_message(
     }
     session.touch(now);
 
-    // FR-004: notifications are acknowledged without a frame.
+    // notifications are acknowledged without a frame.
     if crate::wire::is_notification(&msg) {
         return StatusCode::ACCEPTED.into_response();
     }
 
-    // FR-018: a session must initialize before other requests.
+    // a session must initialize before other requests.
     let method = msg["method"].as_str().unwrap_or("").to_string();
     if session.state() == SessionState::AwaitingInitialize && method != "initialize" {
         let request_id = msg.get("id").cloned().unwrap_or(Value::Null);
@@ -267,7 +267,7 @@ pub async fn post_message(
             }),
         };
 
-        // Flush queued progress BEFORE the response (FR-022, same as /mcp).
+        // Flush queued progress BEFORE the response.
         for payload in progress.drain() {
             let _ = sender.try_send(OutboundFrame::Progress(payload));
         }
@@ -281,7 +281,7 @@ pub async fn post_message(
                 .try_send(OutboundFrame::Response(response.to_string()))
                 .is_err()
         {
-            // FR-011: a response that cannot be delivered ends the session.
+            // a response that cannot be delivered ends the session.
             registry.remove(session.id(), RejectionReason::DeliveryFailed);
         }
     });

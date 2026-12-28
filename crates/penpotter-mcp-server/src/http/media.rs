@@ -1,4 +1,4 @@
-//! Request media-type gates for `POST /mcp` (specs/009 T004, moved verbatim).
+//! Request media-type gates for `POST /mcp`.
 
 use axum::http::{HeaderMap, StatusCode};
 

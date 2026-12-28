@@ -18,6 +18,16 @@ pub enum Transport {
     Http,
 }
 
+impl Transport {
+    /// Stable wire name of the transport (`http` or `stdio`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Transport::Http => "http",
+            Transport::Stdio => "stdio",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct StartupConfig {
     pub transport: Transport,
@@ -40,16 +50,17 @@ pub struct StartupConfig {
 }
 
 impl StartupConfig {
-    /// Pinned env resolution:\n    /// - `PENPOTTER_BIND_HOST`: default 127.0.0.1; an explicit value is the
-    ///   container opt-out and SKIPS the loopback assertion.
+    /// Pinned env resolution:\n    /// - `PENPOTTER_BIND_HOST`: default 127.0.0.1.
+    /// - `PENPOTTER_ALLOW_NON_LOOPBACK`: operator opt-in (1/true) for a
+    ///   non-loopback bind host; without it such a host is refused.
     /// - `PORT`: default 3003 (unparsable/empty/0 -> 3003).
     /// - `PENPOTTER_WORKSPACE_ROOT`: env or cwd.
     /// - `PENPOTTER_AUTH_TOKEN`: any value enables bearer auth.
     /// - `PENPOTTER_SSE_*`: positive number wins, otherwise the default.
     pub fn from_env(transport: Transport) -> Result<Self, String> {
-        let bind_raw = env_nonempty("PENPOTTER_BIND_HOST");
-        let bind_host = bind_raw.clone().unwrap_or_else(|| "127.0.0.1".to_string());
-        let loopback_asserted = bind_raw.is_none();
+        let bind_host = env_nonempty("PENPOTTER_BIND_HOST")
+            .unwrap_or_else(|| "127.0.0.1".to_string());
+        let loopback_asserted = !env_flag("PENPOTTER_ALLOW_NON_LOOPBACK");
         if loopback_asserted {
             assert_loopback(&bind_host)?;
         }
@@ -98,10 +109,7 @@ impl StartupConfig {
     }
 
     fn transport_name(&self) -> &'static str {
-        match self.transport {
-            Transport::Http => "http",
-            Transport::Stdio => "stdio",
-        }
+        self.transport.as_str()
     }
 
     fn scheme(&self) -> &'static str {
@@ -137,7 +145,7 @@ pub fn assert_loopback(host: &str) -> Result<(), String> {
         "127.0.0.1" | "::1" | "localhost" => Ok(()),
         other => Err(format!(
             "configuration_invalid: refusing to bind non-loopback host: {other} \
-             (set PENPOTTER_BIND_HOST explicitly to override for container port-mapping)"
+             (set PENPOTTER_ALLOW_NON_LOOPBACK=1 to allow it, e.g. for container port-mapping)"
         )),
     }
 }
@@ -157,6 +165,17 @@ fn env_raw(name: &str) -> Option<String> {
 
 fn env_nonempty(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
+/// Truthy flag (`1`, `true`, `yes`, case-insensitive); anything else is false.
+fn env_flag(name: &str) -> bool {
+    match env_raw(name) {
+        Some(value) => matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes"
+        ),
+        None => false,
+    }
 }
 
 fn node_number_or(raw: Option<String>, default: f64) -> f64 {
