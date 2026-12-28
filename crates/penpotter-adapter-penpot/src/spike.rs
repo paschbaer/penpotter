@@ -445,6 +445,101 @@ pub fn probe_add_obj(
     Ok(lines.join("\n"))
 }
 
+/// Name and box of the rectangle `create_rect` adds.
+const RECT_NAME: &str = "penpotter rect";
+const RECT_BOX: files::RectBox = files::RectBox {
+    x: 0.0,
+    y: 0.0,
+    width: 120.0,
+    height: 80.0,
+};
+
+/// Proves `add-obj` end to end: adds one rectangle to the first page, reads
+/// the file back to check the shape and its geometry, removes it again with
+/// `del-obj` and reads back that it is gone. Every accepted change bumps the
+/// file revision, so point this at a scratch file only.
+pub fn create_rect(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    file_id: &str,
+) -> Result<String, PenpotterError> {
+    let mut lines = Vec::new();
+    let before = get_file(http, config, file_id)?;
+    let revision = files::parse_revision(&before)?;
+    let Some((page_id, frame_id)) = files::first_page_with_root(&before)? else {
+        return Ok(format!("file {file_id} has no page to add a shape to"));
+    };
+    let shape_id = files::new_uuid()?;
+    let obj = files::rect_object(&shape_id, &page_id, &frame_id, RECT_NAME, RECT_BOX);
+    let change = files::add_obj(&shape_id, &page_id, &frame_id, obj);
+    lines.push(format!(
+        "add-obj on file {} revn={} vern={} page={page_id} frame={frame_id} obj={shape_id}",
+        revision.id, revision.revn, revision.vern
+    ));
+
+    let session_id = files::new_session_id()?;
+    let answer = update_file(http, config, file_id, &session_id, &revision, &[change])?;
+    lines.push(format!("update-file -> {}", summarize(&answer)));
+
+    let after = get_file(http, config, file_id)?;
+    let after_revision = files::parse_revision(&after)?;
+    let Some(shape) = files::find_shape_object(&after, &shape_id) else {
+        lines.push(format!(
+            "read-back: revn={} the shape {shape_id} is NOT in the file",
+            after_revision.revn
+        ));
+        lines.push("VERDICT: add-obj did not create the shape".to_string());
+        return Ok(lines.join("\n"));
+    };
+    let geometry_ok = [
+        ("x", RECT_BOX.x),
+        ("y", RECT_BOX.y),
+        ("width", RECT_BOX.width),
+        ("height", RECT_BOX.height),
+    ]
+    .iter()
+    .all(|(key, expected)| shape.get(*key).and_then(Value::as_f64) == Some(*expected));
+    lines.push(format!(
+        "read-back: revn={} shape present: id={shape_id} type={} name={:?} {} (geometry {})",
+        after_revision.revn,
+        shape.get("type").and_then(Value::as_str).unwrap_or("?"),
+        shape.get("name").and_then(Value::as_str).unwrap_or_default(),
+        files::geometry_line(shape),
+        if geometry_ok { "matches" } else { "differs" }
+    ));
+    let listed = files::find_shape_object(&after, &frame_id)
+        .and_then(|frame| frame.get("shapes"))
+        .and_then(Value::as_array)
+        .map(|ids| ids.iter().any(|id| id.as_str() == Some(shape_id.as_str())))
+        .unwrap_or(false);
+    lines.push(format!("parent frame lists the new shape: {listed}"));
+
+    let session_id = files::new_session_id()?;
+    let delete = files::del_obj(&page_id, &shape_id);
+    let answer = update_file(http, config, file_id, &session_id, &after_revision, &[delete])?;
+    lines.push(format!("del-obj -> {}", summarize(&answer)));
+
+    let final_file = get_file(http, config, file_id)?;
+    let final_revision = files::parse_revision(&final_file)?;
+    let removed = files::find_shape_object(&final_file, &shape_id).is_none();
+    lines.push(format!(
+        "read-back: revn={} shape present: {}",
+        final_revision.revn,
+        if removed { "no" } else { "yes" }
+    ));
+    lines.push(format!(
+        "VERDICT: {}",
+        if removed && geometry_ok {
+            "add-obj created the rectangle with the sent geometry, del-obj removed it"
+        } else if removed {
+            "add-obj created and del-obj removed the shape, but the geometry differs"
+        } else {
+            "del-obj left the shape behind"
+        }
+    ));
+    Ok(lines.join("\n"))
+}
+
 /// Prints the structure inventory of one `get-file` answer: key names and
 /// types of `top-level` and `data`, plus the first entry of every collection.
 /// Used to learn a deployment's answer shape without guessing.

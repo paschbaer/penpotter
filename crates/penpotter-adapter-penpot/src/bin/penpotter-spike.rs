@@ -25,7 +25,8 @@ const USAGE: &str = "usage: penpotter-spike <command> [args]\n  \
      inspect <file-id>         structure inventory of a get-file answer\n  \
      shapes <file-id>          list addressable shapes\n  \
      read <file-id>            revision, pages and the shape a change would address\n  \
-     rename <file-id> <name>   one mod-obj set(name) change plus read-back verification";
+     rename <file-id> <name>   one mod-obj set(name) change plus read-back verification\n  \
+     create-rect <file-id>     one add-obj rectangle: create, read back, remove (scratch file)";
 
 /// What the caller asked for.
 #[derive(Debug)]
@@ -36,6 +37,7 @@ enum Command {
     Inspect(String),
     Shapes(String),
     Read(String),
+    CreateRect(String),
     Rename { file_id: String, name: String },
 }
 
@@ -49,6 +51,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
         "inspect" => Ok(Command::Inspect(need(&mut rest, "inspect <file-id>")?)),
         "shapes" => Ok(Command::Shapes(need(&mut rest, "shapes <file-id>")?)),
         "read" => Ok(Command::Read(need(&mut rest, "read <file-id>")?)),
+        "create-rect" => Ok(Command::CreateRect(need(&mut rest, "create-rect <file-id>")?)),
         "rename" => {
             let file_id = need(&mut rest, "rename <file-id> <name>")?;
             let name = need(&mut rest, "rename <file-id> <name>")?;
@@ -97,6 +100,7 @@ fn main() -> ExitCode {
         Command::Inspect(file_id) => spike::inspect_file(&transport, &config, file_id),
         Command::Shapes(file_id) => spike::list_shapes(&transport, &config, file_id),
         Command::Read(file_id) => spike::run(&transport, &config, file_id, None),
+        Command::CreateRect(file_id) => spike::create_rect(&transport, &config, file_id),
         Command::Rename { file_id, name } => {
             spike::run(&transport, &config, file_id, Some(name.as_str()))
         }
@@ -133,6 +137,10 @@ mod tests {
         assert!(matches!(parse(&["inspect", "f-1"]), Ok(Command::Inspect(id)) if id == "f-1"));
         assert!(matches!(parse(&["shapes", "f-1"]), Ok(Command::Shapes(id)) if id == "f-1"));
         assert!(matches!(parse(&["read", "f-1"]), Ok(Command::Read(id)) if id == "f-1"));
+        assert!(matches!(
+            parse(&["create-rect", "f-1"]),
+            Ok(Command::CreateRect(id)) if id == "f-1"
+        ));
         assert!(matches!(
             parse(&["rename", "f-1", "Spike Rectangle"]),
             Ok(Command::Rename { file_id, name }) if file_id == "f-1" && name == "Spike Rectangle"

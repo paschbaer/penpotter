@@ -253,6 +253,130 @@ pub fn add_obj(id: &str, page_id: &str, frame_id: &str, obj: Value) -> Value {
     })
 }
 
+/// A `del-obj` change: remove one object from a page.
+pub fn del_obj(page_id: &str, shape_id: &str) -> Value {
+    json!({
+        "type": "del-obj",
+        "id": shape_id,
+        "page-id": page_id,
+    })
+}
+
+/// The root frame of a page: Penpot stores it under the nil UUID and it lists
+/// the page's top-level objects in `shapes`. Falls back to the page id and
+/// then to the first frame of the page, so an unusual answer still resolves.
+pub fn root_frame_id(page_id: &str, page: &Value) -> String {
+    const NIL_ID: &str = "00000000-0000-0000-0000-000000000000";
+    let entries = object_entries(page);
+    let frame = |wanted: &str| {
+        entries
+            .iter()
+            .find(|(id, shape)| {
+                id == wanted && shape.get("type").and_then(Value::as_str) == Some("frame")
+            })
+            .map(|(id, _)| id.clone())
+    };
+    if let Some(id) = frame(NIL_ID) {
+        return id;
+    }
+    if let Some(id) = frame(page_id) {
+        return id;
+    }
+    entries
+        .iter()
+        .find(|(_, shape)| shape.get("type").and_then(Value::as_str) == Some("frame"))
+        .map(|(id, _)| id.clone())
+        .unwrap_or_else(|| page_id.to_string())
+}
+
+/// Where a new shape goes: the first page of the file plus the id of its root
+/// frame. `None` for a file without pages.
+pub fn first_page_with_root(file: &Value) -> Result<Option<(String, String)>, PenpotterError> {
+    let entries = page_entries(file)?;
+    let Some((page_id, page)) = entries.into_iter().next() else {
+        return Ok(None);
+    };
+    let frame_id = root_frame_id(&page_id, page);
+    Ok(Some((page_id, frame_id)))
+}
+
+/// The box of a rectangle: position and size in the parent frame's space.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RectBox {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// A rectangle object map for `add-obj`, in the camelCase form `get-file`
+/// answers. Carries the geometry Penpot's malli schema requires: the box plus
+/// `selrect`, the four corner `points` and the identity `transform`.
+pub fn rect_object(
+    id: &str,
+    page_id: &str,
+    frame_id: &str,
+    name: &str,
+    rect: RectBox,
+) -> Value {
+    let RectBox { x, y, width, height } = rect;
+    let transform = json!({ "a": 1, "b": 0, "c": 0, "d": 1, "e": 0, "f": 0 });
+    json!({
+        "id": id,
+        "type": "rect",
+        "name": name,
+        "pageId": page_id,
+        "frameId": frame_id,
+        "parentId": frame_id,
+        "x": x,
+        "y": y,
+        "width": width,
+        "height": height,
+        "rotation": 0,
+        "selrect": {
+            "x": x, "y": y, "width": width, "height": height,
+            "x1": x, "y1": y, "x2": x + width, "y2": y + height
+        },
+        "points": [
+            { "x": x, "y": y },
+            { "x": x + width, "y": y },
+            { "x": x + width, "y": y + height },
+            { "x": x, "y": y + height }
+        ],
+        "transform": transform,
+        "transformInverse": transform,
+    })
+}
+
+/// The full object map of one shape (not just its reference), for verifying a
+/// change by reading the file back.
+pub fn find_shape_object<'a>(file: &'a Value, shape_id: &str) -> Option<&'a Value> {
+    let entries = page_entries(file).ok()?;
+    for (_page_id, page) in entries {
+        for (id, shape) in object_entries(page) {
+            if id == shape_id {
+                return Some(shape);
+            }
+        }
+    }
+    None
+}
+
+/// `x=… y=… width=… height=…` of a shape, `?` for a missing number.
+pub fn geometry_line(shape: &Value) -> String {
+    let number = |key: &str| match shape.get(key).and_then(Value::as_f64) {
+        Some(value) => format!("{value}"),
+        None => "?".to_string(),
+    };
+    format!(
+        "x={} y={} width={} height={}",
+        number("x"),
+        number("y"),
+        number("width"),
+        number("height")
+    )
+}
+
 /// The `update-file` request body for a set of changes against a revision.
 pub fn update_file_body(
     file_id: &str,
