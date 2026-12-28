@@ -2,8 +2,8 @@
 
 ## Overall Status
 
-**Phase:** P2 complete (adapter mapping layer, HTTPS transport, write RPCs,
-timeout configuration).
+**Phase:** P2 complete; P1 review follow-ups closed; no open tasks on this
+branch except the deferred items below.
 
 ## Completed
 
@@ -17,15 +17,18 @@ timeout configuration).
       response/error mapping, config resolution, `PenpotDispatcher`,
       `RoutingDispatcher` in the server crate.
 - [x] Real HTTPS transport: `ReqwestTransport` (blocking reqwest + rustls) wired
-      at the composition root, `UnavailableTransport` kept as fallback; loopback
-      request/response tests cover token header, error bodies, non-JSON answers,
-      empty bodies and timeouts.
+      at the composition root, `UnavailableTransport` kept as fallback.
 - [x] Penpot env contract: `PENPOTTER_PENPOT_TOKEN`, `PENPOTTER_PENPOT_BASE_URL`
       and `PENPOTTER_PENPOT_TIMEOUT_MS` in the startup env inventory, the pinned
       fixture and README.
 - [x] 8 additional RPCs: get-teams, create/rename/delete project,
       create/rename/duplicate/delete file — catalog now 13 tools, adapter test
       keeps catalog and `PenpotCommand::ALL` in sync.
+- [x] Remaining P1 review lows closed: uniform `-32600` frame validation,
+      ` (retryable)` projection, unused catalog helpers removed, transport
+      surface tests (`DELETE /mcp`, `mcp-session-id`).
+- [x] End-to-end test of the composed binary over stdio against a loopback
+      fake Penpot endpoint.
 
 ## In Progress
 
@@ -57,7 +60,7 @@ timeout configuration).
 
 ### Milestone 2: Penpot REST adapter (P2)
 
-**Status:** Completed — 133 tests green, clippy `-D warnings` clean.
+**Status:** Completed — 139 tests green, clippy `-D warnings` clean.
 
 ## Change Log
 
@@ -66,3 +69,4 @@ timeout configuration).
 - 2026-12-28: P2 adapter mapping layer, catalog extension, routing dispatcher.
 - 2026-12-28: P2 HTTPS transport (reqwest), env inventory extension.
 - 2026-12-28: P2 write RPCs, team listing, `PENPOTTER_PENPOT_TIMEOUT_MS`.
+- 2026-12-28: P1 review lows closed, end-to-end binary test added.

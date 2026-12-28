@@ -49,7 +49,7 @@ Each Penpot tool posts to `<base>/api/main/<rpc>` with a kebab-case JSON body
 remaining tools are reads. A successful answer is returned verbatim as JSON
 text. Errors map onto contract codes: `upstream.unauthorized` (401/403),
 `upstream.error` (other non-2xx; 5xx, 429 and transport timeouts are
-retryable), `upstream.transport_unavailable` (host unreachable or no client),
+retryable — such tool-result texts end with ` (retryable)`), `upstream.transport_unavailable` (host unreachable or no client),
 `contract.configuration_missing` (no token).
 
 The frozen catalog lives in `test-fixtures/tool-catalog.json` and is embedded at
@@ -61,7 +61,8 @@ are byte-equal, and an adapter test asserts the catalog names equal
 
 - **stdio** (default): newline-delimited JSON-RPC; `initialize`, `ping`,
   `tools/list`, `tools/call`; notifications stay unanswered; undecodable input
-  yields `-32700`, unknown methods `-32601`.
+  yields `-32700`, a non-object body or a message without a string `method`
+  yields `-32600` (same as HTTP), unknown methods `-32601`.
 - **streamable HTTP** (`--http` / `--transport http` / `PENPOTTER_TRANSPORT=http`):
   `POST /mcp`, `GET /health`, `GET|DELETE /mcp` -> 405 `-32000`; batch bodies are
   rejected with 400 `-32600`; notifications return 202 with an empty body; SSE

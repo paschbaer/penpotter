@@ -56,12 +56,19 @@ impl PenpotterError {
         self.code.as_str()
     }
 
+    /// The agent-facing text: contract code, message and — when the caller may
+    /// repeat the call — a `retryable` marker the model can act on.
+    pub fn text(&self) -> String {
+        let marker = if self.retryable { " (retryable)" } else { "" };
+        format!("{}: {}{}", self.code_str(), self.message, marker)
+    }
+
     /// Projects the error into an MCP tool-result frame.
     pub fn to_tool_result(&self) -> Value {
         json!({
             "content": [{
                 "type": "text",
-                "text": format!("{}: {}", self.code_str(), self.message),
+                "text": self.text(),
             }],
             "isError": true,
         })
@@ -70,7 +77,7 @@ impl PenpotterError {
 
 impl std::fmt::Display for PenpotterError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.code_str(), self.message)
+        f.write_str(&self.text())
     }
 }
 

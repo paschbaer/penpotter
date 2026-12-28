@@ -65,33 +65,12 @@ impl ToolCatalog {
         Value::Array(self.tools.clone())
     }
 
-    pub fn len(&self) -> usize {
-        self.tools.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.tools.is_empty()
-    }
-
     /// Registered tool names in catalog order.
     pub fn names(&self) -> Vec<&str> {
         self.tools
             .iter()
             .filter_map(|t| t["name"].as_str())
             .collect()
-    }
-
-    /// The input schema of one tool, if registered.
-    pub fn schema_for(&self, name: &str) -> Option<&Value> {
-        self.tools
-            .iter()
-            .find(|t| t["name"] == name)
-            .map(|t| &t["inputSchema"])
-    }
-
-    /// Whether the catalog advertises `name`.
-    pub fn offers(&self, name: &str) -> bool {
-        self.names().contains(&name)
     }
 
     /// The catalog serialized canonically (recursively key-sorted).
@@ -128,7 +107,10 @@ pub fn canonicalize(value: &Value) -> String {
 
 /// The dispatch port: executes ONE tool call and returns the MCP tool-result
 /// value (`content`, `isError`). Implementations own their runtime and I/O.
+///
+/// `meta` carries the request's `_meta` object unchanged; today no dispatcher
+/// reads it, it is part of the port so future transports do not need a
+/// signature change.
 pub trait ToolDispatcher: Send + Sync {
     fn call(&self, name: &str, args: &Value, meta: &Value, sink: Option<ProgressSink>) -> Value;
 }
-

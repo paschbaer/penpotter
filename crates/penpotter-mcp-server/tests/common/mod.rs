@@ -53,6 +53,7 @@ pub struct Reply {
     pub status: StatusCode,
     pub body: String,
     pub content_type: Option<String>,
+    pub session_id: Option<String>,
 }
 
 /// Sends one request through the router and reads the whole body.
@@ -64,11 +65,17 @@ pub async fn send(app: Router, req: Request<Body>) -> Reply {
         .get("content-type")
         .and_then(|v| v.to_str().ok())
         .map(|s| s.to_string());
+    let session_id = resp
+        .headers()
+        .get("mcp-session-id")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.to_string());
     let bytes = resp.into_body().collect().await.expect("body read").to_bytes();
     Reply {
         status,
         body: String::from_utf8_lossy(&bytes).to_string(),
         content_type,
+        session_id,
     }
 }
 

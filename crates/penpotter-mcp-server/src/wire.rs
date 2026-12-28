@@ -2,6 +2,10 @@
 //! stdio and streamable-HTTP transports, delegating every tool call to the
 //! [`penpotter_core::ToolDispatcher`] port. Foreign notifications (method
 //! present, no `id`) are NEVER answered.
+//!
+//! Request validation mirrors the HTTP transport: a non-object body or a
+//! message without a string `method` is a JSON-RPC invalid request (-32600),
+//! never a method-not-found (-32601).
 
 use std::sync::Arc;
 
@@ -23,6 +27,15 @@ pub fn parse_error_frame() -> Value {
         "jsonrpc": "2.0",
         "id": null,
         "error": { "code": -32700, "message": "Parse error" },
+    })
+}
+
+/// JSON-RPC -32600 invalid-request frame; `id` is echoed when it was known.
+pub fn invalid_request_frame(id: Value) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": { "code": -32600, "message": "Invalid Request" },
     })
 }
 
@@ -48,7 +61,14 @@ pub fn handle_request_with_progress(
     if is_notification(req) {
         return None;
     }
-    let method = req["method"].as_str().unwrap_or("");
+    if !req.is_object() {
+        return Some(invalid_request_frame(Value::Null));
+    }
+    let Some(method) = req["method"].as_str() else {
+        return Some(invalid_request_frame(
+            req.get("id").cloned().unwrap_or(Value::Null),
+        ));
+    };
     let id = req["id"].clone();
     let response = match method {
         "initialize" => json!({

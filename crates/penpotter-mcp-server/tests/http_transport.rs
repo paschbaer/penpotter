@@ -118,3 +118,33 @@ async fn non_json_content_type_is_rejected_with_415() {
     let reply = common::send(app, common::post_mcp(&headers, body)).await;
     assert_eq!(reply.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
 }
+
+#[tokio::test]
+async fn delete_mcp_is_method_not_allowed() {
+    let app = common::app_with(None, 4);
+    let req = Request::builder()
+        .method("DELETE")
+        .uri("/mcp")
+        .body(Body::empty())
+        .unwrap();
+    let reply = common::send(app, req).await;
+    assert_eq!(reply.status, StatusCode::METHOD_NOT_ALLOWED);
+    let value: Value = serde_json::from_str(&reply.body).expect("json body");
+    assert_eq!(value["error"]["code"], -32000);
+}
+
+#[tokio::test]
+async fn an_inbound_session_id_is_echoed_but_never_minted() {
+    let app = common::app_with(None, 4);
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+
+    let mut headers = JSON_HEADERS.to_vec();
+    headers.push(("mcp-session-id", "client-supplied-1"));
+    let echoed = common::send(app.clone(), common::post_mcp(&headers, body)).await;
+    assert_eq!(echoed.status, StatusCode::OK);
+    assert_eq!(echoed.session_id.as_deref(), Some("client-supplied-1"));
+
+    let minted = common::send(app, common::post_mcp(JSON_HEADERS, body)).await;
+    assert_eq!(minted.status, StatusCode::OK);
+    assert_eq!(minted.session_id, None, "stateless mode never mints a session id");
+}

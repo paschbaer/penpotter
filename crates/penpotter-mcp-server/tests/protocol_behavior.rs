@@ -182,3 +182,19 @@ fn progress_token_binds_a_sink_only_when_present() {
     let _ = handle_request_with_progress(&tools(), &dispatcher(), &plain, Some(factory2));
     assert!(seen2.lock().unwrap().is_empty());
 }
+
+#[test]
+fn a_non_object_body_is_an_invalid_request_not_a_method_not_found() {
+    let resp = handle_request(&tools(), &dispatcher(), &json!([1, 2, 3])).expect("answers");
+    assert_eq!(resp["error"]["code"], json!(-32600));
+    assert!(resp["id"].is_null());
+}
+
+#[test]
+fn a_message_without_a_method_is_an_invalid_request() {
+    let req = json!({ "jsonrpc": "2.0", "id": 6 });
+    let resp = handle_request(&tools(), &dispatcher(), &req).expect("answers");
+    assert_eq!(resp["error"]["code"], json!(-32600));
+    assert_eq!(resp["id"], json!(6));
+    assert_eq!(resp["error"]["message"], json!("Invalid Request"));
+}
