@@ -91,6 +91,31 @@ For every lesson, include:
   `crates/penpotter-adapter-penpot/src/spike.rs` (`set_attr`).
 - **Status:** Validated
 
+### Penpot's Transit record tags are short names — and the server shows them
+
+- **Date:** 2026-12-28
+- **Context:** Writing `selrect`/`points` of a shape (F-P6-1); the malli schema
+  rejects plain JSON maps because it checks `(instance? Rect o)`.
+- **Observation:** a Transit body (`Content-Type: application/transit+json`)
+  with `["~#rect", …]` and `["~#point", …]` is accepted — HTTP 200 and the
+  read-back shows the new box, `selrect` and the four `points`. Tags such as
+  `app.common.geom.rect.Rect` or `app.common.geom.rect/Rect` decode to a
+  `TaggedValue` and fail validation. Reading a file with
+  `Accept: application/transit+json` lists the tags the server itself writes:
+  `rect`, `point`, `shape`, `matrix` (plus `penpot/*` for tokens).
+- **Root cause:** Penpot registers its own Transit read/write handlers under
+  short tag names; the Clojure record class name is not the tag.
+- **Lesson:** for record-typed attributes use a Transit body with the tags the
+  deployment's writer emits — keywords as `~:name`, UUIDs as `~u<uuid>`, maps in
+  the `["^ ", k, v, …]` array form. Discover the tags with a Transit read
+  instead of guessing class names.
+- **Action:** `crates/penpotter-adapter-penpot/src/transit.rs` encodes the
+  geometry change; `penpotter-spike transit-tags <file-id>` lists the tags.
+- **Evidence:** `crates/penpotter-adapter-penpot/tests/transit_geometry.rs`;
+  `penpotter-spike set-geometry` on the scratch file (revn 79 → 83,
+  `verified: true`).
+- **Status:** Validated
+
 ## Avoid These Mistakes
 
 - **Sending `update-file` to a design file "because the ids are random".** It
@@ -100,7 +125,8 @@ For every lesson, include:
   keys of an `add-obj` object.
 - **Assuming a JSON `mod-obj set` can write any shape attribute.** Scalar
   attributes are fine; `selrect` and `points` are records (`rect?`/`point?`),
-  so `set` on them is rejected — see the lesson above.
+  so a JSON `set` on them is rejected — send a Transit body with the short
+  record tags (`rect`, `point`) instead.
 
 ## Proposed Lessons
 

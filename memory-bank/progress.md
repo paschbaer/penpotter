@@ -4,11 +4,11 @@
 
 **Phase:** P3 change protocol — `mod-obj` and `add-obj`/`del-obj` are proven
 live end to end, the semantic shape tools (`penpot_list_shapes`,
-`penpot_get_shape`, `penpot_rename_shape`, `penpot_create_rect`) are live
-verified on the scratch file, and the file-history RPCs restore a saved
-version (design file restored to snapshot revn 62). Geometry
-(`x`/`y`/`width`/`height`) is blocked by Penpot's record-typed shape
-validation (F-P6-1) and waits for a decision.
+`penpot_get_shape`, `penpot_rename_shape`, `penpot_create_rect`,
+`penpot_set_shape_geometry`) are live verified on the scratch file, and the
+file-history RPCs restore a saved version (design file restored to snapshot
+revn 62). Geometry writes go over Transit-encoded `update-file` bodies with the
+short record tags `rect`/`point` (F-P6-1 resolved).
 
 ## Completed
 
@@ -75,13 +75,22 @@ validation (F-P6-1) and waits for a decision.
       `instance? Rect`, points are `Point` records); `skip-validate` in the
       body does not bypass it. The scratch shape was restored to its original
       box (x 40, revn 77, name "penpot rect").
+- [x] Geometry writes over Transit (F-P6-1, option (a)): `transit.rs` encodes
+      the change (`~#rect`, `~#point`, keyword keys, `~u` uuids), the transport
+      carries a body encoding and an `Accept` per request, `change.rs` adds
+      `update_file_transit`, `geometry.rs` the transit change builder
+      (`transit_geometry_change`). `penpotter-spike transit-tags` lists the
+      tags the deployment writes (`rect`, `point`, `shape`, `matrix`, …).
+      New tool `penpot_set_shape_geometry` (18 catalog entries); the probe and
+      diagnostic functions moved from `spike.rs` to `probes.rs`. Live on the
+      scratch shape `63663bf8-…`: `set-geometry x=70`, `x=40`,
+      `width=150`/`120` each answered HTTP 200 (revn 79 → 83) with
+      `verified: true`; the shape is back at x 40 / 120×80. 6 tests in
+      `tests/transit_geometry.rs`.
 
 ## In Progress
 
-- [ ] Geometry tool: blocked. A JSON `mod-obj set` of `selrect` or `points`
-      is rejected by `update-file`; the scalars `x`/`y`/`width`/`height` are
-      accepted but leave `selrect`/`points` stale. Write path undecided
-      (F-P6-1); the pure mapping is prepared in `geometry.rs`.
+None.
 
 ## Planned
 
@@ -110,10 +119,10 @@ validation (F-P6-1) and waits for a decision.
 
 ### Milestone 3: Change protocol (P3)
 
-**Status:** In progress — 212 tests green, clippy clean; `mod-obj` and
-`add-obj`/`del-obj` proven live end to end on the scratch file; the semantic
-shape tools are live verified there; the design file is restored from its
-history (snapshot revn 62); geometry waits for the F-P6-1 decision.
+**Status:** In progress — 218 tests green, clippy clean; `mod-obj` and
+`add-obj`/`del-obj` proven live end to end on the scratch file; the five
+semantic shape tools (incl. geometry over Transit) are live verified there; the
+design file is restored from its history (snapshot revn 62).
 
 ## Change Log
 
@@ -143,6 +152,12 @@ history (snapshot revn 62); geometry waits for the F-P6-1 decision.
   `penpot_rename_shape`, `penpot_create_rect`) with compact projections,
   shared argument validation, 4 new catalog entries. Tests: 203 green, clippy
   clean.
+- 2026-12-28: live shape-tool run and geometry experiments; F-P6-1 (record-typed
+  `selrect`/`points` reject a JSON `mod-obj set`). Tests: 212 green.
+- 2026-12-28: Transit body for `update-file` (`transit.rs`), the short record
+  tags `rect`/`point` discovered via a Transit read, `penpot_set_shape_geometry`
+  live-verified on the scratch file (revn 79 → 83, `verified: true`); probes
+  moved to `probes.rs`. Tests: 218 green, clippy clean.
 - 2026-12-28: live shape-tool run on the scratch file (`add-rect`,
   `rename-shape`) and geometry experiments: JSON `mod-obj` writes scalars but
   not `selrect`/`points` (record-typed validation, F-P6-1). Tests: 212 green,

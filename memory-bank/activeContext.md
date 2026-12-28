@@ -4,15 +4,14 @@
 
 `feature/002-penpotter-change-protocol` — the Penpot change protocol: the spike
 proves design edits through `get-file` → `update-file` without a browser, a
-plugin or the Penpot MCP bridge; the server exposes the first semantic shape
-tools on top of it; the file-history (snapshot) RPCs are mapped so a saved
-version can be listed, previewed and restored.
+plugin or the Penpot MCP bridge; the server exposes five semantic shape tools on
+top of it (reads, rename, create rect, geometry); the file-history (snapshot)
+RPCs are mapped so a saved version can be listed, previewed and restored.
 
 ## Current State
 
 - `develop` holds the merged P1/P2 work (`b368b69`); the feature branch carries
-  the spike commits (`ed6060f`, `59c889a`, `983adab`, `d486506`, `0d58584`,
-  `c56399f`, `8067ba6`, …).
+  the spike commits (`ed6060f` … `4275094`, plus the geometry-over-Transit work).
 - `crates/penpotter-adapter-penpot/src/files.rs`: file model subset
   (`FileRevision`, `pages`, `select_shape`, `find_shape`, `list_shapes`,
   `find_shape_object`, `shape_keys_lines`, `root_frame_id`, `page_with_root`,
@@ -20,25 +19,31 @@ version can be listed, previewed and restored.
   `del_obj`, `rect_object`/`RectBox`, `update_file_body`,
   `new_uuid`/`new_session_id`).
 - `change.rs`: the two RPCs an edit needs (`get_file`, `update_file`,
-  `send_raw`/`send`).
+  `update_file_transit`, `get_file_transit`, `send_raw`/`send`).
+- `transit.rs`: the minimal Transit-JSON encoder of the change protocol —
+  keywords (`~:name`), UUIDs (`~u<uuid>`), tagged records (`~#rect`, `~#point`),
+  maps in the `["^ ", k, v, …]` form, the geometry records and the Transit
+  `update-file` body.
+- `geometry.rs`: box mapping and verification (`shape_box`, `geometry_matches`,
+  `mod_obj_set_many`, `transit_geometry_change`).
 - `history.rs`: the file-history RPCs — `probe_history_rpcs`, `list_snapshots`
   (`get-file-snapshots`), `inspect_snapshot` (`get-file-snapshot`),
   `restore_snapshot_params`, `restore_snapshot` (`restore-file-snapshot`).
-- `spike.rs`: the spike flows (`run`, `create_rect`, `set_attr`, the probe
-  modes) and the `penpotter-spike` CLI (subcommands incl. `probe-history`,
-  `snapshots`, `snapshot`, `snapshot-params`, `restore-snapshot`, `raw-shape`,
-  `rename-shape`, `add-rect`, `set-attr`).
-- `geometry.rs`: the box mapping for a move/resize (`shape_box`,
-  `geometry_operations`, `geometry_matches`, `box_value`, `mod_obj_set_many`)
-  and the stored-geometry convention; not wired into a tool (F-P6-1).
+- `probes.rs`: the probe modes and write diagnostics (`probe`, `probe_rpcs`,
+  `probe_shapes`, `probe_add_obj`, `transit_tags`, `transit_probe`,
+  `reg_objects_probe`, `set_attr`); `spike.rs` keeps the spike flows (`run`,
+  `list_shapes`, `create_rect`, `inspect_file`) and the `penpotter-spike` CLI.
 - `args.rs`: shared argument validation (unknown keys rejected, `name` 1..=250)
   for both the RPC tools (`body.rs`) and the semantic tools.
 - `shapes.rs`: semantic shape tools — `penpot_list_shapes`, `penpot_get_shape`,
-  `penpot_rename_shape`, `penpot_create_rect`; `dispatcher.rs` routes them,
-  `response::text_result` wraps a JSON payload.
-- Frozen catalog (`test-fixtures/tool-catalog.json`) lists 17 tools:
-  `penpotter_info`, 12 RPC tools, 4 shape tools.
-- Tests: 212 green, `clippy -D warnings` clean.
+  `penpot_rename_shape`, `penpot_create_rect`, `penpot_set_shape_geometry`;
+  `dispatcher.rs` routes them, `response::text_result` wraps a JSON payload.
+- `transport.rs` / `reqwest_transport.rs`: a request carries a body encoding
+  (`application/json` or `application/transit+json`) and an `Accept` media type;
+  the answer is requested as JSON.
+- Frozen catalog (`test-fixtures/tool-catalog.json`) lists 18 tools:
+  `penpotter_info`, 12 RPC tools, 5 shape tools.
+- Tests: 218 green, `clippy -D warnings` clean.
 
 ## Live findings (design.penpot.app, 2026-12-28)
 
@@ -73,11 +78,14 @@ version can be listed, previewed and restored.
   120×80 rect (`63663bf8-…`, revn 72 → 73, verified), `penpot_rename_shape`
   renamed it and back (revn 73 → 74 and 76 → 77, verified), and
   `penpot_list_shapes` / `penpot_get_shape` answered the compact projections.
-- **Geometry is blocked by record-typed validation:** `mod-obj set x` answers
-  HTTP 200 and leaves `selrect`/`points` stale; `set selrect` / `set points`
-  answer HTTP 500 `assertion` "invalid shape found" — `rect?` is
-  `(instance? Rect o)` and points must be `Point` records, which a JSON body
-  never produces. `skip-validate` in the body does not bypass it. F-P6-1.
+- **Record-typed geometry needs Transit:** a JSON `mod-obj set` of `selrect` or
+  `points` answers HTTP 500 `assertion` "invalid shape found" (`rect?` is
+  `(instance? Rect o)`, points are `Point` records); the scalars
+  `x`/`y`/`width`/`height` alone are accepted and leave `selrect`/`points`
+  stale. Penpot's Transit tags are short names — `rect`, `point`, `shape`,
+  `matrix` (listed by `penpotter-spike transit-tags`); class-name tags decode to
+  a `TaggedValue` and fail. A Transit body with `~#rect`/`~#point` is accepted
+  (HTTP 200) and the read-back matches (revn 79 → 83, `verified: true`).
 
 ## Recent Decisions
 
@@ -91,15 +99,16 @@ version can be listed, previewed and restored.
   write tests; the design file `275e4692-…` stays read-only.
 - 2026-12-28: F-P4-1 closed by restoring the design file from Penpot's history
   (snapshot revn 62) instead of accepting the two probe revisions.
+- 2026-12-28: F-P6-1 resolved with option (a) — geometry writes are
+  Transit-encoded `update-file` bodies; `penpot_set_shape_geometry` supports
+  unrotated leaf shapes only (rotated shapes and containers are rejected).
 
 ## Next Actions
 
-1. Decide the geometry write path (F-P6-1): transit-encoded `update-file`
-   bodies with tagged records, `del-obj` + `add-obj` of the full object, or
-   defer geometry.
+1. Prepare the branch for review (Review Agent) and merge into `develop`.
 2. `arch-gate` stays `required: false` until a GitNexus index exists.
 
 ## Open Questions
 
-- F-P6-1: which write path for geometry (transit / del + add / defer)? Needs a
-  user decision; no geometry tool is in the catalog until then.
+None — F-P6-1 is resolved; the scratch shape is back at its original box
+(x 40, 120×80, scratch revn 83).
