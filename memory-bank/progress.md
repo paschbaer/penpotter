@@ -189,6 +189,13 @@ history (snapshot revn 62).
   startup report, pinned fixture, README, `.vscode/mcp.json`, HTTP test
   harness); tests unchanged at 232 green, clippy clean.
 
+- 2026-12-29 (review round, commit 1c3bff3): container-type guard (`frame`,
+  `group`, `bool` need `recursive` even with an empty `shapes` list),
+  `descendant_ids` follows the `shapes` lists like Penpot's `get-children-ids`,
+  root frame refusal narrowed to the nil UUID and the page id, `deletedShapes`
+  = planned minus remaining, USAGE text repaired (`set-geometry` line),
+  negative tests assert `contract.invalid_arguments`, nested-subtree and
+  parentId-only fixtures, imports migrated to `objects.rs`.
 - 2026-12-29: `penpot_delete_shape` (sixth shape tool, 19 catalog entries): one
   `del-obj` change, read-back verification; the page root frame and page id are
   refused, a container needs `recursive: true` (Penpot's `delete-shape` removes
