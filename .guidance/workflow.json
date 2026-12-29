@@ -82,9 +82,7 @@
       "lifecycle": {
         "beforeExit": [
           "lint",
-          "test-core",
-          "test-cli",
-          "test-guided"
+          "test"
         ]
       },
       "transitions": [

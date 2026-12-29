@@ -1,0 +1,13 @@
+[package]
+name = "penpotter-core"
+description = "penpotter core ports: tool dispatch, progress, error contract and tool catalog (no I/O)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

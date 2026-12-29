@@ -1,0 +1,6 @@
+# Normalize line endings: committed blobs are LF, worktree follows the platform.
+* text=auto
+
+# Windows batch scripts must keep CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf

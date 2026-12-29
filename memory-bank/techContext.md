@@ -1,87 +1,35 @@
 # Technical Context
 
-> **Template notice:** This file is a template from `copilot-repo-template` and contains TODO placeholders. Replace the placeholders with repository-specific content — see `.github/prompts/fill-memory-bank.prompt.md`.
+## Stack
 
-## Technology Stack
+- Rust 1.99.1 (edition 2021), workspace lints `unsafe_code = forbid`,
+  `clippy::all = warn`.
+- tokio (rt-multi-thread, macros, time, sync, signal), axum 0.8 (http1, json,
+  tokio), tokio-stream, serde_json (preserve_order), sha2, getrandom.
+- Dev: tower (util), http-body-util, tempfile.
 
-- **Primary language:** TODO
-- **Runtime:** TODO
-- **Frameworks:** TODO
-- **Package manager:** TODO
-- **Database or storage:** TODO
-- **Infrastructure:** TODO
-
-## Repository Layout
+## Layout
 
 ```text
-.
-├── TODO
-└── TODO
+crates/penpotter-core/         ports, catalog, error contract
+crates/penpotter-mcp-server/   protocol layer + transports + tests
+test-fixtures/tool-catalog.json  frozen tool catalog
+.agents/skills/plain-workflow-orchestration/  guidance workflow skill
+.guidance/                     guidance workflow configuration
 ```
 
-## Prerequisites
-
-- Git: TODO version
-- Runtime or SDK: TODO version
-- Package manager: TODO version
-- Additional tooling: TODO
-
-## Common Commands
+## Commands
 
 ```bash
-# Install dependencies
-TODO
-
-# Run locally
-TODO
-
-# Run tests
-TODO
-
-# Run linting and formatting
-TODO
-
-# Build
-TODO
+CARGO_PROFILE_DEV_DEBUG=0 ./tools/cargo-low.cmd build --workspace
+CARGO_PROFILE_DEV_DEBUG=0 ./tools/cargo-low.cmd test --workspace --no-fail-fast
+CARGO_PROFILE_DEV_DEBUG=0 ./tools/cargo-low.cmd clippy --workspace --all-targets -- -D warnings
 ```
-
-## Development Environment
-
-- Supported operating systems: TODO
-- Recommended editor: Visual Studio Code
-- Required extensions: TODO
-- Environment variables: Document names only, never values
 
 ## Configuration
 
-- Local configuration files: TODO
-- Shared configuration files: TODO
-- Secret source: TODO
-
-## CI/CD
-
-- CI provider: TODO
-- Validation workflow: TODO
-- Deployment workflow: TODO
-- Release process: TODO
-
-## External Services and Tools
-
-- **Service or tool:** TODO
-  - Purpose: TODO
-  - Configuration location: TODO
-  - Required permissions: TODO
-
-## Constraints and Compatibility
-
-- TODO
-
-## Troubleshooting
-
-### TODO problem
-
-**Symptoms:** TODO
-
-**Cause:** TODO
-
-**Resolution:** TODO
+- Env contract: `PENPOTTER_BIND_HOST`, `PENPOTTER_WORKSPACE_ROOT`,
+  `PENPOTTER_AUTH_TOKEN`, `PENPOTTER_TRANSPORT`, `PENPOTTER_SSE_*`, `PORT`,
+  `KEEP_ALIVE_TIMEOUT_MS` (see README).
+- Pinned startup report fixture:\n  `crates/penpotter-mcp-server/tests/compat/startup-report.json`.
+- Secrets: never committed; the bearer token comes from the environment.

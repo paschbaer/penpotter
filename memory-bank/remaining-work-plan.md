@@ -1,35 +1,58 @@
 # Remaining Work Plan
 
-> **Template notice:** This file is a template from `copilot-repo-template` and contains TODO placeholders. Replace the placeholders with repository-specific content — see `.github/prompts/fill-memory-bank.prompt.md`.
-
-Durable record of unresolved review findings and deferred work, as required by the Findings Lifecycle rules in `AGENTS.md`. Reviewer reports and chat summaries do not count as documentation.
+Durable record of unresolved review findings and deferred work (see the
+Findings Lifecycle rules in `AGENTS.md`). Reviewer reports and chat summaries
+do not count as documentation.
 
 ## Entry Format
 
-For every tracked follow-up, include:
-
 - **ID:** Short stable identifier
 - **Finding:** What was found or deferred
-- **Trigger point:** The concrete future scope, stage, or condition under which it must be handled
+- **Trigger point:** Concrete future scope, stage, or condition
 - **Action:** Required action, or accepted observation with rationale
-- **Origin:** Review, session, or decision that produced it; link where useful
+- **Origin:** Review, session, or decision that produced it
 - **Status:** Open | Handled | Reclassified
-
-## Rules
-
-- When a future scope begins, check open follow-ups for matching trigger points; handle them or re-schedule them with a new trigger point.
-- A follow-up may only be removed or moved to `Handled` when it is fixed with regression coverage or explicitly reclassified with evidence (e.g., verified false positive or subsumed by another change).
-- Keep entries concise and current; remove obsolete information instead of letting contradictions accumulate.
-- Never store credentials, tokens, personal data, or secrets here.
 
 ## Open Follow-Ups
 
-- TODO: First entry
+None.
 
 ## Handled Follow-Ups
 
-None yet.
+| ID | Finding | Resolution |
+|---|---|---|
+| F-P8-4 | README did not explain the two Penpot token kinds | README "Penpot access token" names the personal access token (`access-tokens` flag) and the MCP token (`urn:penpot:mcp-token`, type `mcp`, `:allow-mcp` routes, `mcp` or `access-tokens` flag), plus the `x-client` header |
+| F-P8-3 | no Host/Origin guard on the HTTP endpoints (DNS rebinding / foreign pages) | `http/guard.rs`: `HostGuard` from `PENPOTTER_ALLOWED_HOSTS` (default `localhost, 127.0.0.1, [::1]`, `*` allows any, invalid entry is a startup error), applied as an axum layer over the whole router; 403 + JSON-RPC `-32000` naming the variable; `tests/host_guard.rs` (9 tests), env contract + pinned fixture updated |
+| F-P8-2 | guest requests to Penpot's command routes hit `client-header-check` (403) | the HTTPS transport sends `x-client: penpotter`; test `every_request_sends_the_x_client_header` |
+| F-P8-1 | `LEGACY_PATH_PREFIX` was `/api/main/`, a 404 on Penpot | `LEGACY_PATH_PREFIX = "/api/main/methods/"` (Penpot `app/rpc.clj`), configuration test and README corrected |
+| F-P7-5 | the geometry tool schema admits a no-op call | `anyOf` over `x`/`y`/`width`/`height` and a description that names the constraint in `test-fixtures/tool-catalog.json`; test `the_geometry_schema_demands_at_least_one_geometry_key` |
+| F-P7-4 | `transit::string` unused; `transit::uuid` unvalidated | `transit::string` removed; `transit::is_uuid` added and `change::update_file_transit` rejects a non-UUID file/session id before building the body; test `a_non_uuid_id_is_rejected_before_the_change_is_sent` |
+| F-P7-3 | the catalog drift guard skipped the shape tools | `tests/catalog_mapping_drift.rs` now selects `shapes::is_tool` entries too, samples ids as UUIDs and integers/numbers per schema type, serves a readable fake `get-file` and asserts the same `!is_error` contract for all 18 tools; sensitivity was verified manually (fixture `maxLength` tampered to 251, and the number sample tampered to a string — each made the guard fail before the revert) |
+| F-P7-2 | a malformed `get-file` body became `contract.invalid_arguments` | `files::find_shape` / `files::find_shape_object` return `Result<Option<..>>` (option A of the decision framework), every call site propagates; test `an_unreadable_file_answer_is_a_protocol_error` (get_shape, rename_shape, set_shape_geometry) |
+| F-P7-1 | `penpot_create_rect` accepted a frame from another page | the frame is resolved through the page-carrying lookup and rejected when its page differs from the target page; test `create_rect_rejects_a_frame_from_another_page` |
+| F-P7-10 | placeholder test without an assertion (`change_protocol.rs`) | test removed (217 tests green) |
+| F-P7-9 | merged doc comment in `files.rs` | stray prefix removed |
+| F-P7-8 | memory-bank contradicted the code (tool count, change-log order, duplicate entry) | `progress.md` corrected (18 tools, chronological change log) |
+| F-P7-7 | `geometry.rs` header still said "not wired into a tool yet" | header describes the Transit path |
+| F-P7-6 | README documented a flag-style spike CLI the binary rejects | README uses the positional subcommands |
+| F-P6-1 | geometry writes blocked by record-typed shape validation | 2026-12-28: user chose option (a), Transit. `transit.rs` encodes the change with the tags Penpot's reader understands (`~#rect`, `~#point`), the transport sends `application/transit+json`; live on the scratch shape `63663bf8-…`: `set-geometry x=70`, `x=40`, `width=150`/`120` all answered HTTP 200 (revn 79 → 83) and the read-back showed `verified: true` with box, `selrect` and `points` matching. Tool `penpot_set_shape_geometry` (18 catalog entries), 6 tests in `tests/transit_geometry.rs` |
+| F-P5-1 | semantic shape tools had no live coverage | `penpotter-spike list-shapes` / `get-shape` ran against the scratch file (compact projections, 50 of 2097 shapes); `add-rect` (`penpot_create_rect`) created `63663bf8-…` (revn 72 → 73, verified) and `rename-shape` (`penpot_rename_shape`) renamed it and back (revn 73 → 74 and 76 → 77, verified). The geometry part moved to F-P6-1 |
+| F-P4-1 | the `add-obj` probe bumped the design file's revision 65 → 67 | 2026-12-28: user decision was to restore from Penpot's history; `penpotter-spike restore-snapshot 275e4692-… e7772416-37f3-8062-8009-2a99ef2189a0` (snapshot revn 62, the last before the probe) answered HTTP 204 and moved the file to revn 69 with that snapshot's content (4 pages, 2097 shapes, shape `2e037932-…` named "Text"); the file stays read-only, write tests use the scratch file |
+| F-P1-12 | stdio answered `-32601` for non-object bodies | frame validation in `wire.rs` (`-32600`), regression test |
+| F-P1-13 | `PenpotterError.retryable` never projected | `PenpotterError::text()` carries the ` (retryable)` marker |
+| F-P1-14 | unused catalog helpers, unused `_meta` | helpers removed, `_meta` documented as wire payload |
+| F-P1-15 | untested transport surface (DELETE, session id echo) | `http_transport.rs` scenarios |
+| F-P1-16/17 | accepted observations | documented in `progress.md` |
+| F-P1-18 | reclassified as non-finding | catalog projection keeps catalog order |
+| F-P2-1(d) | `duplicate-file` parameter doubt | reopened above as F-P2-1 after the second review round |
+| F-P2-1 | write-RPC parameter keys only partially schema-confirmed | `penpotter-spike probe-shapes` against design.penpot.app (2026-12-28): all 12 adapter bodies pass `params-validation` (each ends in `object-not-found`), so every key set is confirmed |
+| F-P3-1 | `add-obj` only schema-confirmed, never applied | `penpotter-spike create-rect` on the scratch file `e7772416-37f3-8062-8009-2ab389d33b24` (2026-12-28): `add-obj` created the 120×80 rectangle in the page's root frame (revn 68 → 69), the read-back shows the shape with the sent geometry and the root frame listing its id; `del-obj` removed it again (revn → 70), confirmed by a second read-back; a second run (revn 70 → 72) repeated the round trip |
+| P2-R1..R15, R17 | response cap, token redaction, redirects off, timeout clamp, blank search term, dead code, per-command test, drift guard, test placement | fixed in `d54f488` / `b368b69` with regression tests |
+| P2-R16, R18, N5 | accepted observations | unused `meta`, `.guidance/` bookkeeping, `StartupConfig` Debug |
 
 ## Accepted Observations
 
-None yet.
+- `PenpotterError.retryable` is expressed in the agent-facing text rather than
+  a separate payload field.
+- The workspace keeps `.guidance/` (workflow configuration) under version
+  control; `arch-gate` is `required: false` until a GitNexus index exists.

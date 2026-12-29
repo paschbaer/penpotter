@@ -1,53 +1,190 @@
 # Progress
 
-> **Template notice:** This file is a template from `copilot-repo-template` and contains TODO placeholders. Replace the placeholders with repository-specific content — see `.github/prompts/fill-memory-bank.prompt.md`.
-
 ## Overall Status
 
-**Phase:** Initial setup
-
-**Summary:** The Memory Bank has been initialized. Project-specific content is still required.
+**Phase:** P3 change protocol — **merged into `develop`** (2026-12-28).
+`mod-obj` and `add-obj`/`del-obj` are proven live end to end, the five semantic
+shape tools (`penpot_list_shapes`, `penpot_get_shape`, `penpot_rename_shape`,
+`penpot_create_rect`, `penpot_set_shape_geometry`) are live verified on the
+scratch file, and the file-history RPCs restore a saved version (design file
+restored to snapshot revn 62). Geometry writes go over Transit-encoded
+`update-file` bodies with the short record tags `rect`/`point` (F-P6-1
+resolved). The five review follow-ups F-P7-1 … F-P7-5 were handled in a guidance
+workflow and merged into `develop` (fast-forward, branch deleted); the
+independent review's three MEDIUM findings were fixed in a follow-up commit;
+222 tests green, clippy clean.
 
 ## Completed
 
-- [x] Create the Memory Bank directory structure.
-- [x] Add baseline documents for product, architecture, technology, and delivery context.
-- [x] Add a reusable lessons-learned document.
+- [x] Repository baseline, `main`/`develop` branch layout,
+      `tools/cargo-low.cmd`, `.gitignore`.
+- [x] P1 scaffold: `penpotter-core` ports, `penpotter-mcp-server` transports
+      (stdio, streamable HTTP, legacy HTTP+SSE), startup env contract, frozen
+      catalog, `penpotter_info` stub tool.
+- [x] P1 review (18 findings) and fix round.
+- [x] P2: `penpotter-adapter-penpot` — 12 RPCs, argument/response mapping,
+      config + timeout, `ReqwestTransport` (reqwest/rustls, response cap,
+      redirects off), `RoutingDispatcher` in the server crate, catalog with 13
+      tools.
+- [x] P2 reviews (two rounds) and fix commits `d54f488`, `b368b69`.
+- [x] Merge `feature/001-penpotter-scaffold` into `develop` (fast-forward).
+- [x] P3 spike: `files.rs` (revision, pages, shape selection, `mod_obj_set`,
+      `update_file_body`, `new_session_id`), `spike.rs` (read → change → read
+      back with a verdict), `penpotter-spike` binary, 14 new tests.
+
+- [x] Spike hardening: default RPC prefix `/api/rpc/command/`
+      (`PENPOTTER_PENPOT_PATH_PREFIX`), URL in upstream errors, `--probe`.
+
+- [x] Live API discovery: prefix, JSON negotiation, body keys, `pagesIndex`
+      structure (probes `--probe`, `--probe-rpcs`, `--probe-shapes`, `--inspect`).
+- [x] `--shapes`: lists the addressable shapes of a file.
+- [x] Live run against design.penpot.app: `probe` (HTTP 200 on
+      `/api/rpc/command/`), `shapes` (2213 shapes), `probe-shapes` (all 12 RPC
+      bodies pass validation → F-P2-1 settled), `rename` (mod-obj proven live,
+      revn 63 → 64, shape restored to "Text").
+- [x] `add-obj` schema probed live (`probe-shapes <file-id>`): missing
+      `x`/`y`/`width`/`height`, then `selrect`, named by the malli path; the
+      complete candidate is accepted (HTTP 200). `files::add_obj`,
+      `files::shape_keys_lines`, `spike::probe_add_obj`, 6 tests.
+- [x] End-to-end `add-obj` on the scratch file `e7772416-…`: `create-rect`
+      adds a 120×80 rectangle to the page's root frame, reads it back
+      (geometry and parent frame list verified), removes it with `del-obj` and
+      reads back that it is gone (revn 68 → 70, repeated 70 → 72).
+      `files::rect_object`, `files::del_obj`, `files::root_frame_id`,
+      `files::first_page_with_root`, `spike::create_rect`, 7 tests.
+- [x] Semantic shape tools: `shapes.rs` (`penpot_list_shapes`,
+      `penpot_get_shape`, `penpot_rename_shape`, `penpot_create_rect`) with
+      compact projections and read-back verification, `args.rs` (shared
+      argument validation, `body.rs` refactored onto it), `change.rs` (the
+      `get-file`/`update-file` session moved out of the spike), 4 new catalog
+      entries (17 tools then; 18 with `penpot_set_shape_geometry`), 8 tests in
+      `tests/shape_tools.rs`.
+- [x] File history and F-P4-1: `history.rs` (`probe_history_rpcs`,
+      `list_snapshots`, `inspect_snapshot`, `restore_snapshot_params`,
+      `restore_snapshot`), 5 new spike subcommands (`probe-history`,
+      `snapshots`, `snapshot`, `snapshot-params`, `restore-snapshot`), 8 tests
+      in `tests/history_protocol.rs`. Live: the design file `275e4692-…` was
+      restored to snapshot revn 62 (`e7772416-37f3-8062-8009-2a99ef2189a0`):
+      HTTP 204, revn 68 → 69, 4 pages / 2097 shapes, shape `2e037932-…` named
+      "Text".
+- [x] Live validation of the semantic shape tools on the scratch file:
+      `add-rect` (`penpot_create_rect`) created `63663bf8-…` (revn 72 → 73,
+      `verified: true`), `rename-shape` (`penpot_rename_shape`) renamed it and
+      back (revn 73 → 74, 76 → 77), `list-shapes`/`get-shape` answered the
+      compact projections. New spike subcommands `raw-shape`, `rename-shape`,
+      `add-rect`, `set-attr`; new module `geometry.rs` (box mapping, not wired
+      into a tool).
+- [x] Live geometry experiments (F-P6-1): `mod-obj set x` accepted (revn 75)
+      with `selrect`/`points` left stale; `set selrect` / `set points`
+      rejected (HTTP 500 `assertion` "invalid shape found", `rect?` is
+      `instance? Rect`, points are `Point` records); `skip-validate` in the
+      body does not bypass it. The scratch shape was restored to its original
+      box (x 40, revn 77, name "penpot rect").
+- [x] Geometry writes over Transit (F-P6-1, option (a)): `transit.rs` encodes
+      the change (`~#rect`, `~#point`, keyword keys, `~u` uuids), the transport
+      carries a body encoding and an `Accept` per request, `change.rs` adds
+      `update_file_transit`, `geometry.rs` the transit change builder
+      (`transit_geometry_change`). `penpotter-spike transit-tags` lists the
+      tags the deployment writes (`rect`, `point`, `shape`, `matrix`, …).
+      New tool `penpot_set_shape_geometry` (18 catalog entries); the probe and
+      diagnostic functions moved from `spike.rs` to `probes.rs`. Live on the
+      scratch shape `63663bf8-…`: `set-geometry x=70`, `x=40`,
+      `width=150`/`120` each answered HTTP 200 (revn 79 → 83) with
+      `verified: true`; the shape is back at x 40 / 120×80. 6 tests in
+      `tests/transit_geometry.rs`.
 
 ## In Progress
 
-- [ ] Define project purpose, scope, and success criteria.
-- [ ] Document the initial architecture.
-- [ ] Record development and validation commands.
+None.
 
 ## Planned
 
-- [ ] Define the first milestone.
-- [ ] Add acceptance criteria for the first deliverable.
-- [ ] Record initial architectural decisions.
-- [ ] Validate the development environment.
+- [ ] Team operations (invitations, members, `update-team`).
+- [ ] Re-enable `arch-gate` once the workspace is GitNexus-indexed.
 
 ## Known Issues
 
-- Project-specific placeholders remain unresolved.
+- `gitnexus-reindex` failed in the P1 completion gate; no index for this
+  workspace yet.
+- Connecting to a closed loopback port is reported as a timeout on this
+  machine (the firewall drops instead of refusing).
+- F-P4-1: the `add-obj` probe bumped the design file's revn 65 → 67; the
+  file was restored from Penpot's history to snapshot revn 62 (revn 69, 4
+  pages, 2097 shapes) and stays read-only.
 
 ## Milestones
 
-### Milestone 1: Repository Ready
+### Milestone 1: Protocol scaffold (P1)
 
-**Status:** Not started
+**Status:** Completed — merged into `develop`.
 
-**Exit criteria:**
+### Milestone 2: Penpot REST adapter (P2)
 
-- [ ] Project brief is complete.
-- [ ] Build, test, lint, and run commands are documented and verified.
-- [ ] Architecture and important boundaries are documented.
-- [ ] Repository instructions reference the Memory Bank.
-- [ ] No unresolved critical setup issues remain.
+**Status:** Completed — 154 tests green, clippy clean, merged into `develop`.
+
+### Milestone 3: Change protocol (P3)
+
+**Status:** Completed — merged into `develop` (fast-forward, 2026-12-28);
+217 tests green, clippy clean; `mod-obj` and `add-obj`/`del-obj` proven live
+end to end on the scratch file; the five semantic shape tools (incl. geometry
+over Transit) are live verified there; the design file is restored from its
+history (snapshot revn 62).
 
 ## Change Log
 
-### Initial Setup
+- 2026-12-28: P1 implemented in a plain guidance workflow, review findings
+  fixed in follow-up commits.
+- 2026-12-28: P2 adapter mapping layer, HTTPS transport, write RPCs, timeout
+  configuration, two review rounds.
+- 2026-12-28: merged to `develop`; `feature/002-penpotter-change-protocol`
+  started with the change-protocol spike.
 
-- Initialized the Memory Bank.
-- Added `lessonsLearned.md`.
+- 2026-12-28: spike learned the live API: `/api/rpc/command/` prefix, JSON via
+  `Accept: application/json`, per-RPC body keys pinned by `--probe-rpcs`
+  (`id` vs `file-id` vs `project-id`; `delete-*` use `id`), `--probe-shapes`
+  for candidate bodies, typed key inventory for an unknown file-answer shape.
+  Tests: 178 green, clippy clean.
+- 2026-12-28: live write path: `mod-obj` rename applied and verified by
+  read-back; the spike CLI switched to positional subcommands for the sandbox
+  allowlist. `add-obj` probed against the live instance: the malli paths name
+  `:obj :x` then `:obj :selrect` as required, the complete geometry candidate
+  is accepted; the probe also bumped the design file's revn twice (F-P4-1),
+  so write probes stay on scratch files. Tests: 188 green, clippy clean.
+- 2026-12-28: end-to-end `add-obj` on the scratch file `e7772416-…`
+  (`create-rect`): the rectangle is created, read back with the sent geometry,
+  listed by the root frame, and removed again by `del-obj`; the second run
+  (revn 70 → 72) confirmed the round trip. Tests: 195 green, clippy clean.
+- 2026-12-28: semantic shape tools (`penpot_list_shapes`, `penpot_get_shape`,
+  `penpot_rename_shape`, `penpot_create_rect`) with compact projections,
+  shared argument validation, 4 new catalog entries. Tests: 203 green, clippy
+  clean.
+- 2026-12-28: file history (F-P4-1): `probe-history` named the snapshot RPCs
+  (`restore-file-snapshot` exists, `restore-file-version` does not); the design
+  file was restored to snapshot revn 62 (revn 68 → 69, HTTP 204). Tests: 211
+  green, clippy clean.
+- 2026-12-28: live shape-tool run on the scratch file (`add-rect`,
+  `rename-shape`) and geometry experiments: JSON `mod-obj` writes scalars but
+  not `selrect`/`points` (record-typed validation, F-P6-1). Tests: 212 green,
+  clippy clean.
+- 2026-12-28: Transit body for `update-file` (`transit.rs`), the short record
+  tags `rect`/`point` discovered via a Transit read, `penpot_set_shape_geometry`
+  live-verified on the scratch file (revn 79 → 83, `verified: true`); probes
+  moved to `probes.rs`. Tests: 217 green, clippy clean.
+
+- 2026-12-28: alignment with the official penpot-mcp sources (A–D, F-P8-1…4):
+  legacy prefix `/api/main/methods/`, `x-client: penpotter` header on every
+  Penpot request, Host/Origin guard (`PENPOTTER_ALLOWED_HOSTS`, loopback
+  default, 403 + `-32000`) over the whole HTTP router, README section on the
+  token kinds. Tests: 232 green, clippy clean.
+
+- 2026-12-28: review follow-ups F-P7-1 … F-P7-5 handled in a guidance workflow on
+  `feature/003-fix-review-findings`: cross-page frame rejected in
+  `penpot_create_rect`, fallible `find_shape`/`find_shape_object` (malformed
+  answer → `upstream.protocol`), drift guard covers the five shape tools,
+  `transit::string` removed and ids UUID-validated, geometry schema requires
+  at least one geometry key. Removed a stale unused import and a dead test
+  helper in `tests/change_protocol.rs`. Tests: 222 green, clippy clean.
+
+- 2026-12-28: default HTTP port changed from 3003 to 3004 (`PORT`,
+  startup report, pinned fixture, README, `.vscode/mcp.json`, HTTP test
+  harness); tests unchanged at 232 green, clippy clean.

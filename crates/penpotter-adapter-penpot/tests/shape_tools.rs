@@ -1,0 +1,556 @@
+//! Semantic shape tool scenarios: catalog drift, compact projections and the
+//! read → change → read-back flows of the four `penpot_*` shape tools over a
+//! fake transport.
+
+mod support;
+
+use std::sync::{Arc, Mutex};
+
+use penpotter_adapter_penpot::shapes;
+use penpotter_core::ToolDispatcher;
+use penpotter_adapter_penpot::{PenpotRequest, PenpotResponse};
+use serde_json::{json, Map, Value};
+
+use support::RecordingHttp;
+
+const FILE_ID: &str = "11111111-1111-4111-8111-111111111111";
+const PAGE_ID: &str = "22222222-2222-4222-8222-222222222222";
+const ROOT_ID: &str = "00000000-0000-0000-0000-000000000000";
+const RECT_ID: &str = "33333333-3333-4333-8333-333333333333";
+const TEXT_ID: &str = "44444444-4444-4444-8444-444444444444";
+const OTHER_PAGE_ID: &str = "55555555-5555-4555-8555-555555555555";
+const OTHER_ROOT_ID: &str = "66666666-6666-4666-8666-666666666666";
+
+/// The objects of the fake page: root frame plus one rect and one text.
+fn page_objects() -> Value {
+    json!({
+        PAGE_ID: { "id": PAGE_ID, "type": "frame", "name": "Root" },
+        ROOT_ID: {
+            "id": ROOT_ID, "type": "frame", "name": "Root Frame",
+            "x": 0, "y": 0, "width": 800, "height": 600,
+            "shapes": [RECT_ID, TEXT_ID]
+        },
+        RECT_ID: {
+            "id": RECT_ID, "type": "rect", "name": "Rectangle",
+            "pageId": PAGE_ID, "parentId": ROOT_ID, "frameId": ROOT_ID,
+            "x": 10, "y": 20, "width": 30, "height": 40, "rotation": 0,
+            "fills": [{ "fill-color": "#000000" }],
+            "selrect": { "x": 10, "y": 20, "width": 30, "height": 40,
+                         "x1": 10, "y1": 20, "x2": 40, "y2": 60 }
+        },
+        TEXT_ID: {
+            "id": TEXT_ID, "type": "text", "name": "Heading",
+            "pageId": PAGE_ID, "parentId": ROOT_ID, "frameId": ROOT_ID,
+            "x": 1, "y": 2, "width": 3, "height": 4, "rotation": 0
+        }
+    })
+}
+
+fn file(revn: u64, objects: Value) -> Value {
+    json!({
+        "id": FILE_ID,
+        "revn": revn,
+        "vern": 3,
+        "data": { "pagesIndex": { PAGE_ID: { "name": "Page 1", "objects": objects } } }
+    })
+}
+
+fn plain_file(revn: u64) -> Value {
+    file(revn, page_objects())
+}
+
+/// The same file plus a second page with its own root frame.
+fn two_page_file() -> Value {
+    json!({
+        "id": FILE_ID,
+        "revn": 12,
+        "vern": 3,
+        "data": { "pagesIndex": {
+            PAGE_ID: { "name": "Page 1", "objects": page_objects() },
+            OTHER_PAGE_ID: { "name": "Page 2", "objects": {
+                OTHER_ROOT_ID: { "id": OTHER_ROOT_ID, "type": "frame", "name": "Other Frame" }
+            } }
+        } }
+    })
+}
+
+/// The same file with the rect carrying `name`.
+fn file_with_rect_name(revn: u64, name: &str) -> Value {
+    let mut objects = page_objects();
+    objects
+        .as_object_mut()
+        .expect("objects map")
+        .get_mut(RECT_ID)
+        .expect("rect object")["name"] = json!(name);
+    file(revn, objects)
+}
+
+fn payload(result: &Value) -> Value {
+    serde_json::from_str(&support::text_of(result)).expect("tool payload is JSON")
+}
+
+fn catalog() -> Vec<Value> {
+    let raw = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../test-fixtures/tool-catalog.json"
+    ))
+    .expect("catalog fixture readable");
+    let parsed: Value = serde_json::from_str(&raw).expect("catalog fixture is json");
+    parsed.as_array().expect("catalog is an array").clone()
+}
+
+/// A schema-conformant value per declared property.
+fn args_from_schema(entry: &Value) -> Value {
+    let mut args = Map::new();
+    if let Some(properties) = entry["inputSchema"]["properties"].as_object() {
+        for (name, schema) in properties {
+            let sample = match schema["type"].as_str() {
+                Some("number") => json!(1.0),
+                Some("integer") => json!(1),
+                Some("boolean") => json!(true),
+                _ => json!("value-1"),
+            };
+            args.insert(name.clone(), sample);
+        }
+    }
+    Value::Object(args)
+}
+
+#[test]
+fn the_catalog_lists_every_shape_tool_and_its_schema_is_accepted() {
+    let entries: Vec<Value> = catalog()
+        .into_iter()
+        .filter(|entry| {
+            entry["name"]
+                .as_str()
+                .map(shapes::is_tool)
+                .unwrap_or(false)
+        })
+        .collect();
+    let mut listed: Vec<String> = entries
+        .iter()
+        .map(|entry| entry["name"].as_str().expect("tool name").to_string())
+        .collect();
+    listed.sort();
+    let mut expected: Vec<String> = shapes::TOOL_NAMES
+        .iter()
+        .map(|name| name.to_string())
+        .collect();
+    expected.sort();
+    assert_eq!(listed, expected, "catalog and adapter tool lists agree");
+
+    for entry in entries {
+        let name = entry["name"].as_str().expect("tool name").to_string();
+        let args = args_from_schema(&entry);
+        let http = Arc::new(RecordingHttp::new(|request: &PenpotRequest| {
+            if request.url.ends_with("/get-file") {
+                return Ok(PenpotResponse {
+                    status: 200,
+                    body: plain_file(12),
+                });
+            }
+            Ok(PenpotResponse {
+                status: 200,
+                body: json!({ "revn": 13 }),
+            })
+        }));
+        let result = support::dispatcher(Arc::clone(&http)).call(&name, &args, &json!({}), None);
+        let text = support::text_of(&result);
+        assert!(!text.contains("unknown argument"), "{name}: {text}");
+        assert!(!text.contains("missing required argument"), "{name}: {text}");
+        assert!(!http.calls().is_empty(), "{name} made no request");
+
+        let mut extra = args.clone();
+        extra["notInTheSchema"] = json!("x");
+        let http = Arc::new(RecordingHttp::ok(json!({})));
+        let rejected = support::dispatcher(Arc::clone(&http)).call(&name, &extra, &json!({}), None);
+        assert!(support::is_error(&rejected), "{name} took an undeclared argument");
+        assert!(
+            support::text_of(&rejected).contains("contract.invalid_arguments"),
+            "{name}: {}",
+            support::text_of(&rejected)
+        );
+        assert!(http.calls().is_empty(), "{name} called the transport");
+    }
+}
+
+#[test]
+fn list_shapes_projects_the_matches_and_the_totals() {
+    let http = Arc::new(RecordingHttp::ok(plain_file(12)));
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_list_shapes",
+        &json!({ "fileId": FILE_ID, "type": "rect" }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["fileId"], json!(FILE_ID));
+    assert_eq!(payload["revn"], json!(12));
+    assert_eq!(payload["totalShapes"], json!(3));
+    assert_eq!(payload["matched"], json!(1));
+    assert_eq!(payload["returned"], json!(1));
+    assert_eq!(payload["truncated"], json!(false));
+    assert_eq!(payload["shapes"][0]["id"], json!(RECT_ID));
+    assert_eq!(payload["shapes"][0]["type"], json!("rect"));
+    assert_eq!(payload["shapes"][0]["name"], json!("Rectangle"));
+    assert_eq!(payload["pages"][0]["id"], json!(PAGE_ID));
+    assert_eq!(payload["pages"][0]["shapes"], json!(4));
+}
+
+#[test]
+fn list_shapes_applies_the_name_filter_and_the_limit() {
+    let http = Arc::new(RecordingHttp::ok(plain_file(12)));
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_list_shapes",
+        &json!({ "fileId": FILE_ID, "nameContains": "r", "limit": 1 }),
+        &json!({}),
+        None,
+    );
+    let payload = payload(&result);
+    assert_eq!(payload["matched"], json!(2), "{payload}");
+    assert_eq!(payload["returned"], json!(1));
+    assert_eq!(payload["truncated"], json!(true));
+    assert_eq!(payload["shapes"][0]["name"], json!("Root Frame"));
+    assert_eq!(payload["shapes"].as_array().map(Vec::len), Some(1));
+
+    let zero = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_list_shapes",
+        &json!({ "fileId": FILE_ID, "limit": 0 }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&zero));
+    assert!(support::text_of(&zero).contains("limit must be at least 1"));
+}
+
+#[test]
+fn get_shape_answers_a_compact_projection() {
+    let http = Arc::new(RecordingHttp::ok(plain_file(12)));
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_get_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": RECT_ID }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["fileId"], json!(FILE_ID));
+    assert_eq!(payload["shape"]["id"], json!(RECT_ID));
+    assert_eq!(payload["shape"]["pageId"], json!(PAGE_ID));
+    assert_eq!(payload["shape"]["parentId"], json!(ROOT_ID));
+    assert_eq!(payload["shape"]["x"], json!(10));
+    assert_eq!(payload["shape"]["selrect"]["x2"], json!(40));
+    let text = support::text_of(&result);
+    assert!(!text.contains("fills"), "the projection stays compact: {text}");
+
+    let missing = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_get_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": "not-in-this-file" }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&missing));
+    assert!(
+        support::text_of(&missing).contains("is not in file"),
+        "{}",
+        support::text_of(&missing)
+    );
+}
+
+#[test]
+fn rename_shape_sends_one_mod_obj_and_reports_the_read_back() {
+    let state = Arc::new(Mutex::new((12u64, "Rectangle".to_string())));
+    let responder_state = Arc::clone(&state);
+    let http = Arc::new(RecordingHttp::new(move |request: &PenpotRequest| {
+        let mut state = responder_state.lock().expect("state");
+        if request.url.ends_with("/get-file") {
+            return Ok(PenpotResponse {
+                status: 200,
+                body: file_with_rect_name(state.0, &state.1),
+            });
+        }
+        let set = &request.body["changes"][0]["operations"][0];
+        assert_eq!(set["attr"], json!("name"));
+        state.0 += 1;
+        state.1 = set["val"].as_str().expect("name value").to_string();
+        Ok(PenpotResponse {
+            status: 200,
+            body: json!({ "revn": state.0 }),
+        })
+    }));
+
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_rename_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": RECT_ID, "name": "Renamed" }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["verified"], json!(true));
+    assert_eq!(payload["observedName"], json!("Renamed"));
+    assert_eq!(payload["pageId"], json!(PAGE_ID));
+    assert_eq!(payload["revnBefore"], json!(12));
+    assert_eq!(payload["revnAfter"], json!(13));
+
+    let calls = http.calls();
+    assert_eq!(calls.len(), 3, "read → mod-obj → read");
+    let update = &calls[1].body;
+    assert_eq!(update["id"], json!(FILE_ID));
+    assert_eq!(update["revn"], json!(12));
+    assert_eq!(update["vern"], json!(3));
+    assert!(update["session-id"].is_string(), "{update}");
+    assert_eq!(update["changes"][0]["type"], json!("mod-obj"));
+    assert_eq!(update["changes"][0]["id"], json!(RECT_ID));
+    assert_eq!(update["changes"][0]["page-id"], json!(PAGE_ID));
+    assert_eq!(update["changes"][0]["operations"][0]["type"], json!("set"));
+}
+
+#[test]
+fn a_rename_the_read_back_does_not_show_is_reported_unverified() {
+    let http = Arc::new(RecordingHttp::new(|request: &PenpotRequest| {
+        if request.url.ends_with("/get-file") {
+            return Ok(PenpotResponse {
+                status: 200,
+                body: plain_file(12),
+            });
+        }
+        Ok(PenpotResponse {
+            status: 200,
+            body: json!({ "revn": 13 }),
+        })
+    }));
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_rename_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": RECT_ID, "name": "Renamed" }),
+        &json!({}),
+        None,
+    );
+    let payload = payload(&result);
+    assert_eq!(payload["verified"], json!(false));
+    assert_eq!(payload["observedName"], json!("Rectangle"));
+}
+
+#[test]
+fn create_rect_adds_a_rectangle_and_reports_the_read_back() {
+    let state = Arc::new(Mutex::new((12u64, Option::<Value>::None)));
+    let responder_state = Arc::clone(&state);
+    let http = Arc::new(RecordingHttp::new(move |request: &PenpotRequest| {
+        let mut state = responder_state.lock().expect("state");
+        if request.url.ends_with("/get-file") {
+            let mut objects = page_objects();
+            if let Some(shape) = &state.1 {
+                let id = shape["id"].as_str().expect("shape id").to_string();
+                objects
+                    .as_object_mut()
+                    .expect("objects map")
+                    .insert(id, shape.clone());
+            }
+            return Ok(PenpotResponse {
+                status: 200,
+                body: file(state.0, objects),
+            });
+        }
+        state.0 += 1;
+        state.1 = Some(request.body["changes"][0]["obj"].clone());
+        Ok(PenpotResponse {
+            status: 200,
+            body: json!({ "revn": state.0 }),
+        })
+    }));
+
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_create_rect",
+        &json!({
+            "fileId": FILE_ID, "name": "New rect",
+            "x": 5.0, "y": 6.0, "width": 20.0, "height": 10.0
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["verified"], json!(true));
+    assert_eq!(payload["pageId"], json!(PAGE_ID));
+    assert_eq!(payload["frameId"], json!(ROOT_ID));
+    assert_eq!(payload["width"], json!(20.0));
+    assert_eq!(payload["revnBefore"], json!(12));
+    assert_eq!(payload["revnAfter"], json!(13));
+
+    let calls = http.calls();
+    assert_eq!(calls.len(), 3, "read → add-obj → read");
+    let add = &calls[1].body;
+    assert_eq!(add["changes"][0]["type"], json!("add-obj"));
+    assert_eq!(add["changes"][0]["page-id"], json!(PAGE_ID));
+    assert_eq!(add["changes"][0]["frame-id"], json!(ROOT_ID));
+    assert_eq!(add["changes"][0]["obj"]["name"], json!("New rect"));
+    assert_eq!(add["changes"][0]["obj"]["width"], json!(20.0));
+}
+
+#[test]
+fn create_rect_rejects_an_unknown_page_a_non_frame_parent_and_a_zero_size() {
+    let http = Arc::new(RecordingHttp::ok(plain_file(12)));
+    let page = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_create_rect",
+        &json!({
+            "fileId": FILE_ID, "pageId": "no-such-page", "name": "New rect",
+            "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(support::text_of(&page).contains("is not in file"), "{}", support::text_of(&page));
+
+    let frame = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_create_rect",
+        &json!({
+            "fileId": FILE_ID, "frameId": RECT_ID, "name": "New rect",
+            "x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(support::text_of(&frame).contains("is not a frame"), "{}", support::text_of(&frame));
+
+    let zero = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_create_rect",
+        &json!({
+            "fileId": FILE_ID, "name": "New rect",
+            "x": 0.0, "y": 0.0, "width": 0.0, "height": 1.0
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(support::text_of(&zero).contains("greater than zero"), "{}", support::text_of(&zero));
+
+    let calls = http.calls();
+    assert_eq!(calls.len(), 2, "the page and frame calls read the file once each");
+    assert!(
+        calls.iter().all(|call| call.url.ends_with("/get-file")),
+        "no rejected call reached update-file"
+    );
+}
+
+#[test]
+fn create_rect_rejects_a_frame_from_another_page() {
+    let http = Arc::new(RecordingHttp::ok(two_page_file()));
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_create_rect",
+        &json!({
+            "fileId": FILE_ID, "pageId": PAGE_ID, "frameId": OTHER_ROOT_ID,
+            "name": "New rect", "x": 5.0, "y": 6.0, "width": 20.0, "height": 10.0
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&result), "{}", support::text_of(&result));
+    let text = support::text_of(&result);
+    assert!(text.contains("is not on page"), "{text}");
+    let calls = http.calls();
+    assert_eq!(calls.len(), 1, "only the file read may reach the transport");
+    assert!(calls.iter().all(|call| call.url.ends_with("/get-file")));
+}
+
+#[test]
+fn an_unreadable_file_answer_is_a_protocol_error() {
+    // `data` is missing, so the pages cannot be parsed: every lookup must
+    // report the parse failure instead of "shape not in file".
+    let http = Arc::new(RecordingHttp::ok(
+        json!({ "id": FILE_ID, "revn": 12, "vern": 3 }),
+    ));
+    let calls: [(&str, Value); 4] = [
+        (
+            "penpot_get_shape",
+            json!({ "fileId": FILE_ID, "shapeId": RECT_ID }),
+        ),
+        (
+            "penpot_rename_shape",
+            json!({ "fileId": FILE_ID, "shapeId": RECT_ID, "name": "Renamed" }),
+        ),
+        (
+            "penpot_set_shape_geometry",
+            json!({ "fileId": FILE_ID, "shapeId": RECT_ID, "x": 99.0 }),
+        ),
+        (
+            "penpot_create_rect",
+            json!({
+                "fileId": FILE_ID, "name": "New rect",
+                "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0
+            }),
+        ),
+    ];
+    for (tool, args) in calls {
+        let result = support::dispatcher(Arc::clone(&http)).call(tool, &args, &json!({}), None);
+        assert!(support::is_error(&result), "{tool}: {}", support::text_of(&result));
+        let text = support::text_of(&result);
+        assert!(text.contains("upstream.protocol"), "{tool}: {text}");
+    }
+}
+
+#[test]
+fn the_geometry_schema_demands_at_least_one_geometry_key() {
+    let entry = catalog()
+        .into_iter()
+        .find(|entry| entry["name"] == json!("penpot_set_shape_geometry"))
+        .expect("penpot_set_shape_geometry in the catalog");
+    let schema = &entry["inputSchema"];
+    let clauses = schema["anyOf"].as_array().expect("anyOf clauses");
+    for key in ["x", "y", "width", "height"] {
+        assert!(
+            clauses.iter().any(|clause| clause["required"] == json!([key])),
+            "anyOf is missing the {key} clause: {clauses:?}"
+        );
+    }
+    let description = entry["description"].as_str().unwrap_or_default();
+    assert!(
+        description.contains("at least one"),
+        "description must name the constraint: {description}"
+    );
+}
+
+#[test]
+fn create_rect_accepts_a_frame_of_the_requested_page() {
+    let state = Arc::new(Mutex::new((12u64, Option::<Value>::None)));
+    let responder_state = Arc::clone(&state);
+    let http = Arc::new(RecordingHttp::new(move |request: &PenpotRequest| {
+        let mut state = responder_state.lock().expect("state");
+        if request.url.ends_with("/get-file") {
+            let mut answer = two_page_file();
+            if let Some(shape) = &state.1 {
+                let id = shape["id"].as_str().expect("shape id").to_string();
+                answer["data"]["pagesIndex"][PAGE_ID]["objects"]
+                    .as_object_mut()
+                    .expect("objects map")
+                    .insert(id, shape.clone());
+            }
+            answer["revn"] = json!(state.0);
+            return Ok(PenpotResponse {
+                status: 200,
+                body: answer,
+            });
+        }
+        state.0 += 1;
+        state.1 = Some(request.body["changes"][0]["obj"].clone());
+        Ok(PenpotResponse {
+            status: 200,
+            body: json!({ "revn": state.0 }),
+        })
+    }));
+
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_create_rect",
+        &json!({
+            "fileId": FILE_ID, "pageId": PAGE_ID, "frameId": ROOT_ID,
+            "name": "In root frame", "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["verified"], json!(true));
+    assert_eq!(payload["pageId"], json!(PAGE_ID));
+    assert_eq!(payload["frameId"], json!(ROOT_ID));
+    assert_eq!(http.calls().len(), 3, "read -> add-obj -> read");
+}

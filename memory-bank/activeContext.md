@@ -1,51 +1,131 @@
 # Active Context
 
-> **Template notice:** This file is a template from `copilot-repo-template` and contains TODO placeholders. Replace the placeholders with repository-specific content — see `.github/prompts/fill-memory-bank.prompt.md`.
-
-> This file describes the current working state. Keep it concise and update it after substantial work.
-
 ## Current Focus
 
-Initial repository setup and definition of project context.
+`feature/002-penpotter-change-protocol` — the Penpot change protocol: the spike
+proves design edits through `get-file` → `update-file` without a browser, a
+plugin or the Penpot MCP bridge; the server exposes five semantic shape tools on
+top of it (reads, rename, create rect, geometry); the file-history (snapshot)
+RPCs are mapped so a saved version can be listed, previewed and restored.
 
-## Current Objective
+## Current State
 
-Replace the placeholders in the Memory Bank with repository-specific information and validate the development setup.
+- `develop` holds the merged P1/P2 work (`b368b69`); the feature branch carries
+  the spike commits (`ed6060f` … `4275094`, plus the geometry-over-Transit work).
+- `crates/penpotter-adapter-penpot/src/files.rs`: file model subset
+  (`FileRevision`, `pages`, `select_shape`, `find_shape`, `list_shapes`,
+  `find_shape_object`, `shape_keys_lines`, `root_frame_id`, `page_with_root`,
+  `geometry_line`) and the change builders (`mod_obj_set`, `add_obj`,
+  `del_obj`, `rect_object`/`RectBox`, `update_file_body`,
+  `new_uuid`/`new_session_id`).
+- `change.rs`: the two RPCs an edit needs (`get_file`, `update_file`,
+  `update_file_transit`, `get_file_transit`, `send_raw`/`send`).
+- `transit.rs`: the minimal Transit-JSON encoder of the change protocol —
+  keywords (`~:name`), UUIDs (`~u<uuid>`), tagged records (`~#rect`, `~#point`),
+  maps in the `["^ ", k, v, …]` form, the geometry records and the Transit
+  `update-file` body.
+- `geometry.rs`: box mapping and verification (`shape_box`, `geometry_matches`,
+  `mod_obj_set_many`, `transit_geometry_change`).
+- `history.rs`: the file-history RPCs — `probe_history_rpcs`, `list_snapshots`
+  (`get-file-snapshots`), `inspect_snapshot` (`get-file-snapshot`),
+  `restore_snapshot_params`, `restore_snapshot` (`restore-file-snapshot`).
+- `probes.rs`: the probe modes and write diagnostics (`probe`, `probe_rpcs`,
+  `probe_shapes`, `probe_add_obj`, `transit_tags`, `transit_probe`,
+  `reg_objects_probe`, `set_attr`); `spike.rs` keeps the spike flows (`run`,
+  `list_shapes`, `create_rect`, `inspect_file`) and the `penpotter-spike` CLI.
+- `args.rs`: shared argument validation (unknown keys rejected, `name` 1..=250)
+  for both the RPC tools (`body.rs`) and the semantic tools.
+- `shapes.rs`: semantic shape tools — `penpot_list_shapes`, `penpot_get_shape`,
+  `penpot_rename_shape`, `penpot_create_rect`, `penpot_set_shape_geometry`;
+  `dispatcher.rs` routes them, `response::text_result` wraps a JSON payload.
+- `transport.rs` / `reqwest_transport.rs`: a request carries a body encoding
+  (`application/json` or `application/transit+json`) and an `Accept` media type;
+  the answer is requested as JSON.
+- Frozen catalog (`test-fixtures/tool-catalog.json`) lists 18 tools:
+  `penpotter_info`, 12 RPC tools, 5 shape tools.
+- Tests: 217 green, `clippy -D warnings` clean.
 
-## Current Work
+## Live findings (design.penpot.app, 2026-12-28)
 
-- [ ] Complete `projectBrief.md`.
-- [ ] Document user needs and domain rules in `productContext.md`.
-- [ ] Describe the architecture in `systemPatterns.md`.
-- [ ] Record the actual toolchain and commands in `techContext.md`.
-- [ ] Define the initial roadmap in `progress.md`.
-
-## Recent Changes
-
-- TODO: Last substantial change
+- RPC path prefix `/api/rpc/command/`; the legacy command route is
+  `/api/main/methods/<rpc>` (Penpot `app/rpc.clj`), not `/api/main/<rpc>`.
+- Penpot's command routes run `sec/client-header-check` (403 without an
+  `x-client` header when the flag `client-header-check-middleware` is on);
+  the transport sends `x-client: penpotter`.
+- `Accept: application/json` is required; Penpot answers Transit by default.
+- Body keys of all 12 adapter RPCs pass Penpot's `params-validation`.
+- `get-file` answers `data.pagesIndex` (camelCase) with the page objects and
+  `data.pages` as an array of page ids; shapes are camelCase (`frameId`,
+  `parentId`, `pageId`, `transformInverse`); a page's root frame carries the
+  nil UUID (`00000000-…-000000000000`).
+- `mod-obj` `set` on `name` applies (revn 63 → 64), verified by read-back.
+- `add-obj` needs `x`/`y`/`width`/`height` and `selrect` (plus `points`,
+  `transform`, `transform-inverse`, `frame-id`, `parent-id`). On the scratch
+  file a complete rectangle is created (revn 68 → 69), read back with the sent
+  geometry and listed by the root frame; `del-obj` (`id`, `page-id`) removes it
+  again (revn → 70).
+- **A page id that does not exist is no safety net:** the complete candidate
+  answered HTTP 200 and bumped the design file's revn 65 → 67 without leaving
+  a visible shape (F-P4-1). Write probes go to a scratch file only.
+- File history exists under the *snapshot* names: `get-file-snapshots`
+  (`file-id`) lists the saved versions, `get-file-snapshot` (`file-id`, `id`)
+  previews one, `restore-file-snapshot` (`file-id`, `id`) restores it (HTTP 204,
+  new revision, fresh `vern`); `update-`/`create-`/`delete-`/`lock-`/`unlock-file-snapshot`
+  exist as well. `restore-file-version`, `restore-file` and `get-file-versions`
+  answer 404.
+- 2026-12-28: the design file was restored to its snapshot revn 62
+  (`e7772416-37f3-8062-8009-2a99ef2189a0`, the last before the probe's two
+  revisions): revn 68 → 69, 4 pages, 2097 shapes, the shape `2e037932-…` is
+  named "Text" again — the file is back at the state the probe found. F-P4-1
+  is handled.
+- Semantic shape tools live (scratch file): `penpot_create_rect` created a
+  120×80 rect (`63663bf8-…`, revn 72 → 73, verified), `penpot_rename_shape`
+  renamed it and back (revn 73 → 74 and 76 → 77, verified), and
+  `penpot_list_shapes` / `penpot_get_shape` answered the compact projections.
+- **Record-typed geometry needs Transit:** a JSON `mod-obj set` of `selrect` or
+  `points` answers HTTP 500 `assertion` "invalid shape found" (`rect?` is
+  `(instance? Rect o)`, points are `Point` records); the scalars
+  `x`/`y`/`width`/`height` alone are accepted and leave `selrect`/`points`
+  stale. Penpot's Transit tags are short names — `rect`, `point`, `shape`,
+  `matrix` (listed by `penpotter-spike transit-tags`); class-name tags decode to
+  a `TaggedValue` and fail. A Transit body with `~#rect`/`~#point` is accepted
+  (HTTP 200) and the read-back matches (revn 79 → 83, `verified: true`).
 
 ## Recent Decisions
 
-- TODO: Decision and rationale
+- 2026-12-28: design edits go through the documented RPC change protocol
+  (`update-file`), never through the plugin/browser bridge.
+- 2026-12-28: every write path ends in a read-back; the semantic tools report
+  `verified` plus `revnBefore`/`revnAfter` instead of claiming success.
+- 2026-12-28: no tool returns the raw `get-file` answer — the shape tools
+  project bounded results (a design file carries thousands of shapes).
+- 2026-12-28: scratch file `e7772416-37f3-8062-8009-2ab389d33b24` carries all
+  write tests; the design file `275e4692-…` stays read-only.
+- 2026-12-28: F-P4-1 closed by restoring the design file from Penpot's history
+  (snapshot revn 62) instead of accepting the two probe revisions.
+- 2026-12-28: F-P6-1 resolved with option (a) — geometry writes are
+  Transit-encoded `update-file` bodies; `penpot_set_shape_geometry` supports
+  unrotated leaf shapes only (rotated shapes and containers are rejected).
 
-## Open Questions
+## Review outcome (2026-12-28, independent Review Agent)
 
-- [ ] What is the first deliverable?
-- [ ] Which technical constraints are mandatory?
-- [ ] Which validations must pass before changes are considered complete?
-
-## Blockers
-
-- Project-specific context has not yet been supplied.
+VERDICT: APPROVED — 0 unresolved HIGH/CRITICAL findings. Ten findings were
+raised: the five documentation/metadata ones were fixed before the merge
+(F-P7-6 README flag-style CLI, F-P7-7 `geometry.rs` header, F-P7-8 memory-bank
+contradictions, F-P7-9 merged doc comment, F-P7-10 placeholder test) and the
+five technical ones were fixed in a guidance workflow (2026-12-28) and merged
+into `develop` (fast-forward, branch deleted); they are listed in the Handled table of
+`remaining-work-plan.md`: F-P7-1 cross-page frame in `penpot_create_rect`,
+F-P7-2 malformed `get-file` mapped to `invalid_arguments`, F-P7-3 drift guard
+skipped the shape tools, F-P7-4 `transit::string` unused / `uuid` unvalidated,
+F-P7-5 geometry schema admitted a no-op call.
 
 ## Next Actions
 
-1. Run the prompt `.github/prompts/fill-memory-bank.prompt.md` to replace the TODO placeholders.
-2. Complete the project brief.
-3. Document the initial architecture and toolchain.
-4. Define the first milestone and acceptance criteria.
-5. Remove resolved TODO placeholders.
+1. No open follow-ups (`remaining-work-plan.md` lists only handled entries).
+2. `arch-gate` stays `required: false` until a GitNexus index exists.
 
-## Last Updated
+## Open Questions
 
-TODO (YYYY-MM-DD, author)
+None — F-P6-1 is resolved; the scratch shape is back at its original box
+(x 40, 120×80, scratch revn 83).
