@@ -13,7 +13,10 @@ Transit-encoded `update-file` bodies with the short record tags `rect`/`point`
 guidance workflow and merged into `develop` (fast-forward, branch deleted); the
 independent review's three MEDIUM findings were fixed in a follow-up commit;
 `penpot_delete_shape` (`feature/005-delete-shape-tool`) was merged into `develop`
-fast-forward on 2026-12-29 (branch deleted); 241 tests green, clippy clean.
+fast-forward on 2026-12-29 (branch deleted). On `feature/shape-detail-library`
+(2026-12-29): the opt-in shape detail (`penpot_get_shape` `include`) and the
+library reader `penpot_list_library` — 20 catalog entries, 261 tests green,
+clippy clean.
 
 ## Completed
 
@@ -209,4 +212,17 @@ history (snapshot revn 62).
   clippy clean. Review round: container-type guard (frame/group/bool need
   recursive even with an empty shapes list), USAGE text repaired, negated tests
   assert the contract code, nested-subtree and parentId-only fixtures, imports
-  migrated to objects.rs (re-export removed).
+- 2026-12-29 (`feature/shape-detail-library`): `penpot_get_shape` gains the
+  opt-in `include` selector (`text`, `fills`, `component`) — the compact
+  projection is unchanged without it; `detail.rs`, `args.rs`
+  (`optional_string_list`); the new bounded read tool `penpot_list_library`
+  (`colors`, `typographies`, `components`, `tokens`) — `library.rs`,
+  `files.rs` library readers, `dispatcher::dispatch_composite`; catalog
+  extended (include property, 20th tool) and the drift-guard sample helpers
+  learned array-typed properties; spike `list-library`; README updated.
+  TDD: 8 detail tests and 6 library tests were red first (unknown argument /
+  unknown tool). Review round: 19 findings (2 medium, 15 low, 2 info) — the
+  medium ones (tolerant `token_sets`, drift guard sampling every enum value) and
+  the cheap low ones fixed, three follow-ups tracked (F-SDL-1..3); a round-2
+  review of the fixes raised five low/info doc and projection items, all fixed. Tests: 261
+  green, clippy clean. Live smoke pending (no network in the session).

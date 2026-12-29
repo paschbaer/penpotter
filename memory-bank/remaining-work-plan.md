@@ -15,7 +15,11 @@ do not count as documentation.
 
 ## Open Follow-Ups
 
-None.
+| ID | Finding | Trigger point | Action | Origin | Status |
+|---|---|---|---|---|---|
+| F-SDL-1 | `penpot_list_library` returns `data.tokensStatus` verbatim and unbounded (review F12, low) | next live Penpot run that reads a file carrying `tokensStatus` | bound the status projection (or project named keys once the live layout is known); accepted for now because the sampled status blob is small and the transport caps an answer at 8 MiB (`MAX_RESPONSE_BYTES`) | Review Agent sub-6a46cab1-4473-430a-a4b6-85b536afdc3a, 2026-12-29 | Open |
+| F-SDL-2 | `penpot_get_shape include:["fills"]` returns `fills`/`strokes` as stored with no per-array cap (review F16, low) | `penpot_get_shape include:["fills"]` on a file whose shape carries an inline image fill | decide a size bound (e.g. count embedded image data) and document it; accepted for now because `fills` is documented as "as stored" and the transport caps the answer at 8 MiB | Review Agent sub-6a46cab1-4473-430a-a4b6-85b536afdc3a, 2026-12-29 | Open |
+| F-SDL-3 | the five component-instance flag names (`componentRoot`, `componentId`, `componentFile`, `componentPath`, `mainInstance`) and the live `tokensLib`/`tokensStatus` layouts are unverified (review F17, info) | next live Penpot run against a file that carries a component and token sets (`penpotter-spike list-library <file-id>` for the library sections; `penpotter-spike raw-shape <file-id> <shape-id>` on a shape of a component for the stored flag names — the spike `get-shape` does not pass `include`) | confirm the names against the live answer and adjust `detail::COMPONENT_KEYS` / `files::token_sets` if they differ | Review Agent sub-6a46cab1-4473-430a-a4b6-85b536afdc3a, 2026-12-29 | Open |
 
 ## Handled Follow-Ups
 

@@ -6,6 +6,7 @@ mod support;
 
 use std::sync::Arc;
 
+use penpotter_adapter_penpot::library;
 use penpotter_adapter_penpot::rpc::PenpotCommand;
 use penpotter_adapter_penpot::shapes;
 use penpotter_adapter_penpot::{PenpotDispatcher, PenpotRequest, PenpotResponse};
@@ -24,8 +25,8 @@ fn catalog() -> Vec<Value> {
     parsed.as_array().expect("catalog is an array").clone()
 }
 
-/// Every advertised `penpot_*` tool: the RPC-backed ones and the semantic
-/// shape tools (`shapes::is_tool`).
+/// Every advertised `penpot_*` tool: the RPC-backed ones, the semantic shape
+/// tools (`shapes::is_tool`) and the library tool (`library::is_tool`).
 fn penpot_entries() -> Vec<Value> {
     catalog()
         .into_iter()
@@ -33,7 +34,9 @@ fn penpot_entries() -> Vec<Value> {
             entry["name"]
                 .as_str()
                 .map(|name| {
-                    PenpotCommand::from_tool_name(name).is_some() || shapes::is_tool(name)
+                    PenpotCommand::from_tool_name(name).is_some()
+                        || shapes::is_tool(name)
+                        || library::is_tool(name)
                 })
                 .unwrap_or(false)
         })
@@ -104,6 +107,16 @@ fn sample(name: &str, property: &Value) -> Value {
         Some("boolean") => json!(true),
         Some("integer") => json!(1),
         Some("number") => json!(2.0),
+        Some("array") => match property["items"]["enum"]
+            .as_array()
+            .and_then(|values| values.first())
+        {
+            Some(first) => json!([first]),
+            // Without an enum a string item is sampled as a value, so the
+            // mapper is really exercised; other item types stay empty.
+            None if property["items"]["type"] == json!("string") => json!(["value-1"]),
+            None => json!([]),
+        },
         _ => json!("value-1"),
     }
 }
@@ -224,4 +237,63 @@ fn the_name_limits_match_the_mapper_constant() {
         assert_eq!(schema["minLength"], json!(1), "{name} minLength");
     }
     assert!(checked >= 3, "expected name-bearing tools, saw {checked}");
+}
+
+/// Every enum value a schema advertises — a scalar `enum` or the `items.enum`
+/// of an array property — must be accepted by the mapper. Sampling only the
+/// first value would miss an advertised value the tool rejects.
+#[test]
+fn every_advertised_enum_value_is_accepted_by_the_mapper() {
+    let mut checked = 0;
+    for entry in penpot_entries() {
+        let name = entry["name"].as_str().expect("tool name");
+        let properties = entry["inputSchema"]["properties"]
+            .as_object()
+            .expect("properties object");
+        for (property, schema) in properties {
+            let is_array = schema["type"] == json!("array");
+            let values: Vec<Value> = schema["enum"]
+                .as_array()
+                .or_else(|| schema["items"]["enum"].as_array())
+                .cloned()
+                .unwrap_or_default();
+            for value in values {
+                checked += 1;
+                let mut args = args_from_schema(&entry);
+                args[property] = if is_array { json!([value]) } else { value };
+                let http = transport();
+                let dispatcher = support::dispatcher(Arc::clone(&http));
+                let result = call(&dispatcher, name, &args);
+                assert!(
+                    !support::is_error(&result),
+                    "{name} rejected the advertised {property} value: {}",
+                    support::text_of(&result)
+                );
+            }
+        }
+    }
+    assert!(
+        checked >= 7,
+        "expected the enum properties of both tools, saw {checked}"
+    );
+}
+
+/// The `limit` contract of the catalog matches the mapper constants: `minimum`
+/// 1 and `maximum` the module's cap.
+#[test]
+fn the_catalog_limit_schema_matches_the_mapper_constants() {
+    let caps = [
+        ("penpot_list_shapes", shapes::MAX_LIMIT),
+        ("penpot_list_library", library::MAX_LIMIT),
+    ];
+    for (tool, max) in caps {
+        let entry = catalog()
+            .into_iter()
+            .find(|entry| entry["name"] == json!(tool))
+            .unwrap_or_else(|| panic!("{tool} in the catalog"));
+        let limit = &entry["inputSchema"]["properties"]["limit"];
+        assert_eq!(limit["maximum"], json!(max), "{tool} maximum");
+        assert_eq!(limit["minimum"], json!(1), "{tool} minimum");
+        assert_eq!(limit["type"], json!("integer"), "{tool} type");
+    }
 }

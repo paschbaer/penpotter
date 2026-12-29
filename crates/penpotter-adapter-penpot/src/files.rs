@@ -271,6 +271,75 @@ pub fn shape_keys_lines(file: &Value, kinds: &[&str]) -> Vec<String> {
     lines
 }
 
+/// The `data` object of a `get-file` answer; a missing one is a protocol
+/// error.
+fn data_of(file: &Value) -> Result<&Value, PenpotterError> {
+    file.get("data")
+        .ok_or_else(|| protocol("file answer has no `data` object"))
+}
+
+/// One library section of a `get-file` answer (`data.colors`,
+/// `data.typographies` or `data.components`): its entries as `(id, item)`
+/// pairs, in file order. A section the answer does not carry is empty (Penpot
+/// omits `data.typographies` in files without typographies); a section of
+/// another JSON type is a protocol error.
+pub fn library_entries<'a>(
+    file: &'a Value,
+    key: &str,
+) -> Result<Vec<(String, &'a Value)>, PenpotterError> {
+    match data_of(file)?.get(key) {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Object(map)) => Ok(map.iter().map(|(id, item)| (id.clone(), item)).collect()),
+        Some(_) => Err(protocol(format!("`data.{key}` is not an object"))),
+    }
+}
+
+/// One token set of a `get-file` answer: the token type (`color`, `spacing`,
+/// …), the set name (`primitive`, `semantic`, …) and how many tokens the set
+/// holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenSet {
+    pub kind: String,
+    pub set: String,
+    pub tokens: usize,
+}
+
+/// Every token set of a `get-file` answer, from `data.tokensLib` (a map of
+/// token type → set name → tokens), in file order.
+///
+/// The token library layout is not verified against a live answer yet, so the
+/// reader is deliberately tolerant: a missing, `null` or unexpected library, a
+/// token type that is not a map and a set that is not a map all yield fewer
+/// sets instead of failing the whole library answer. A missing `data` object
+/// stays a protocol error.
+pub fn token_sets(file: &Value) -> Result<Vec<TokenSet>, PenpotterError> {
+    let Some(types) = data_of(file)?.get("tokensLib").and_then(Value::as_object) else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for (kind, sets) in types {
+        let Some(sets) = sets.as_object() else {
+            continue;
+        };
+        for (set, tokens) in sets {
+            out.push(TokenSet {
+                kind: kind.clone(),
+                set: set.clone(),
+                tokens: tokens.as_object().map(|map| map.len()).unwrap_or(0),
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// `data.tokensStatus` as stored; `null` when the file carries none.
+pub fn tokens_status(file: &Value) -> Result<Value, PenpotterError> {
+    Ok(data_of(file)?
+        .get("tokensStatus")
+        .cloned()
+        .unwrap_or(Value::Null))
+}
+
 /// A `mod-obj` change: one `set` operation on one attribute of one shape.
 /// Idempotent by construction (set a value, never increment), minimal in scope
 /// (a single attribute).
@@ -333,6 +402,21 @@ pub fn root_frame_id(page_id: &str, page: &Value) -> String {
         .map(|(id, _)| id.clone())
         .unwrap_or_else(|| page_id.to_string())
 }
+
+/// The typography attributes a text paragraph and a typography object carry:
+/// the shape detail and the library projection share this one list.
+pub const TYPOGRAPHY_KEYS: [&str; 10] = [
+    "fontFamily",
+    "fontId",
+    "fontSize",
+    "fontWeight",
+    "fontStyle",
+    "lineHeight",
+    "letterSpacing",
+    "textAlign",
+    "textTransform",
+    "textDecoration",
+];
 
 /// Where a new shape goes: the named page (or the first page) plus the id of
 /// its root frame. `None` when the file has no such page.

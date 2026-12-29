@@ -292,7 +292,8 @@ fn the_frozen_catalog_offers_exactly_the_commands_plus_the_identity_tool() {
     for name in &listed {
         let known = name == "penpotter_info"
             || PenpotCommand::from_tool_name(name).is_some()
-            || penpotter_adapter_penpot::shapes::is_tool(name);
+            || penpotter_adapter_penpot::shapes::is_tool(name)
+            || penpotter_adapter_penpot::library::is_tool(name);
         assert!(known, "catalog advertises {name} without an adapter command");
     }
 }

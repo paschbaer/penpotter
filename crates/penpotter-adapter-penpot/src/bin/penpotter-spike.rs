@@ -14,6 +14,7 @@ use std::process::ExitCode;
 
 use penpotter_adapter_penpot::config::PenpotConfig;
 use penpotter_adapter_penpot::history;
+use penpotter_adapter_penpot::library;
 use penpotter_adapter_penpot::shapes;
 use penpotter_adapter_penpot::probes;
 use penpotter_adapter_penpot::spike;
@@ -44,6 +45,7 @@ const USAGE: &str = "usage: penpotter-spike <command> [args]\n  \
      set-geometry <file-id> <shape-id> <key>=<value> ...  penpot_set_shape_geometry (x, y, width, height)\n  \
      set-attr <file-id> <shape-id> <attr>=<json> ...  one mod-obj with one set per argument\n  \
      delete-shape <file-id> <shape-id> [recursive]  penpot_delete_shape through the tool layer\n  \
+     list-library <file-id>    the penpot_list_library projection of a file (read-only)\n  \
      make-probe-frame <file-id>  add-obj a frame with one child rect (scratch file)";
 
 /// What the caller asked for.
@@ -68,6 +70,7 @@ enum Command {
     Read(String),
     CreateRect(String),
     ListShapes(String),
+    ListLibrary(String),
     GetShape { file_id: String, shape_id: String },
     RawShape { file_id: String, shape_id: String },
     RenameShape {
@@ -141,6 +144,7 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
         "read" => Ok(Command::Read(need(&mut rest, "read <file-id>")?)),
         "create-rect" => Ok(Command::CreateRect(need(&mut rest, "create-rect <file-id>")?)),
         "list-shapes" => Ok(Command::ListShapes(need(&mut rest, "list-shapes <file-id>")?)),
+        "list-library" => Ok(Command::ListLibrary(need(&mut rest, "list-library <file-id>")?)),
         "get-shape" => {
             let file_id = need(&mut rest, "get-shape <file-id> <shape-id>")?;
             let shape_id = need(&mut rest, "get-shape <file-id> <shape-id>")?;
@@ -319,6 +323,9 @@ fn main() -> ExitCode {
         Command::ListShapes(file_id) => {
             shapes_call(&transport, &config, "penpot_list_shapes", json!({ "fileId": file_id }))
         }
+        Command::ListLibrary(file_id) => {
+            library_call(&transport, &config, "penpot_list_library", json!({ "fileId": file_id }))
+        }
         Command::GetShape { file_id, shape_id } => shapes_call(
             &transport,
             &config,
@@ -419,6 +426,17 @@ fn raw_shape(
     }
 }
 
+/// Runs one library tool through its adapter entry point and prints the
+/// payload — the smoke test of `library::call` against a real file.
+fn library_call(
+    transport: &ReqwestTransport,
+    config: &PenpotConfig,
+    name: &str,
+    args: serde_json::Value,
+) -> Result<String, penpotter_core::PenpotterError> {
+    library::call(transport, config, name, &args).map(|payload| payload.to_string())
+}
+
 /// Runs one semantic shape tool through its adapter entry point and prints the
 /// payload — the smoke test of `shapes::call` against a real file.
 fn shapes_call(
@@ -476,6 +494,10 @@ mod tests {
         assert!(matches!(
             parse(&["list-shapes", "f-1"]),
             Ok(Command::ListShapes(id)) if id == "f-1"
+        ));
+        assert!(matches!(
+            parse(&["list-library", "f-1"]),
+            Ok(Command::ListLibrary(id)) if id == "f-1"
         ));
         assert!(matches!(
             parse(&["get-shape", "f-1", "s-1"]),

@@ -5,8 +5,11 @@
 `develop` — the Penpot change protocol: the spike
 proves design edits through `get-file` → `update-file` without a browser, a
 plugin or the Penpot MCP bridge; the server exposes six semantic shape tools on
-top of it (reads, rename, create rect, geometry, delete); the file-history (snapshot)
-RPCs are mapped so a saved version can be listed, previewed and restored.
+top of it (reads, rename, create rect, geometry, delete) and the library reader
+`penpot_list_library` (colors, typographies, components, token sets);
+`penpot_get_shape` answers an opt-in detail (`include`: text, fills, component);
+the file-history (snapshot) RPCs are mapped so a saved version can be listed,
+previewed and restored.
 
 ## Current State
 
@@ -46,9 +49,25 @@ RPCs are mapped so a saved version can be listed, previewed and restored.
 - `transport.rs` / `reqwest_transport.rs`: a request carries a body encoding
   (`application/json` or `application/transit+json`) and an `Accept` media type;
   the answer is requested as JSON.
-- Frozen catalog (`test-fixtures/tool-catalog.json`) lists 19 tools:
-  `penpotter_info`, 12 RPC tools, 6 shape tools.
-- Tests: 241 green, `clippy -D warnings` clean.
+- `detail.rs` (feature branch `feature/shape-detail-library`): the opt-in
+  shape detail — `ShapeDetail` (Text, Fills, Component), `parse_include`,
+  `detail_fields`; the text projection joins the paragraph texts, counts the
+  paragraphs, bounds the text at 2000 characters (`textTruncated`) and carries
+  the typography of the first paragraph; `fills` adds `fills` + `strokes`,
+  `component` the five instance flags; a missing datum is `null`.
+- `library.rs` (feature branch `feature/shape-detail-library`):
+  `penpot_list_library` — `TOOL_NAMES`, `is_tool`, `call`, sections `colors`,
+  `typographies`, `components`, `tokens` (`tokensStatus` + one `{type, set,
+  count}` line per token set, never the values), each `{count, returned,
+  truncated, items}` bounded by `limit` (default 50, max 200); `files.rs`
+  gained the pure readers `library_entries`, `token_sets` (`TokenSet`),
+  `tokens_status`; `dispatcher.rs` routes both composite modules through one
+  `dispatch_composite`.
+- `args.rs`: `optional_string_list` (JSON array of non-empty strings, empty
+  array and `null` count as absent) for both `include` selectors.
+- Frozen catalog (`test-fixtures/tool-catalog.json`) lists 20 tools:
+  `penpotter_info`, 12 RPC tools, 6 shape tools, 1 library tool.
+- Tests: 261 green, `clippy -D warnings` clean.
 
 ## Live findings (design.penpot.app, 2026-12-28)
 
@@ -98,6 +117,13 @@ RPCs are mapped so a saved version can be listed, previewed and restored.
 
 ## Recent Decisions
 
+- 2026-12-29: shape detail and library metadata are opt-in (option A + C of
+  the chat analysis): `penpot_get_shape` stays compact unless `include` names
+  the detail, `penpot_list_library` is a separate read tool — `penpot_list_shapes`
+  stays cheap. Token values never leave the file; missing file sections
+  (`data.typographies` is absent in the sampled files) are empty sections, not
+  errors.
+
 - 2026-12-28: design edits go through the documented RPC change protocol
   (`update-file`), never through the plugin/browser bridge.
 - 2026-12-28: every write path ends in a read-back; the semantic tools report
@@ -125,10 +151,30 @@ F-P7-2 malformed `get-file` mapped to `invalid_arguments`, F-P7-3 drift guard
 skipped the shape tools, F-P7-4 `transit::string` unused / `uuid` unvalidated,
 F-P7-5 geometry schema admitted a no-op call.
 
+## Open Follow-Ups (Findings Lifecycle, recorded 2026-12-29)
+
+- **F-SDL-1 (low, open):** `penpot_list_library` returns `data.tokensStatus`
+  verbatim and unbounded — trigger: next live run that reads a file carrying
+  `tokensStatus`; accepted for now (small blob, transport cap 8 MiB).
+- **F-SDL-2 (low, open):** `penpot_get_shape include:["fills"]` returns
+  `fills`/`strokes` as stored without a per-array cap — trigger: a shape with an
+  inline image fill; accepted for now ("as stored" contract, transport cap).
+- **F-SDL-3 (info, open):** the five component-instance flag names and the live
+  `tokensLib`/`tokensStatus` layouts are unverified (no network in the
+  2026-12-29 session) — trigger: next live Penpot run against a file with a
+  component and token sets.
+  Details in `remaining-work-plan.md`; the 2026-12-29 review findings F1–F19
+  were triaged there and in the session's review record.
+
 ## Next Actions
 
-1. No open follow-ups (`remaining-work-plan.md` lists only handled entries).
-2. `arch-gate` stays `required: false` until a GitNexus index exists.
+1. Live smoke of `penpot_list_library` (`penpotter-spike list-library <file-id>`)
+   and of the shape detail — this session had no network access; the
+   component-instance flag names are still unverified against a file that
+   carries components (follow-up F-SDL-3).
+2. Three follow-ups are open (`remaining-work-plan.md`: F-SDL-1, F-SDL-2,
+   F-SDL-3); the earlier entries in that file are handled.
+3. `arch-gate` stays `required: false` until a GitNexus index exists.
 
 ## Open Questions
 

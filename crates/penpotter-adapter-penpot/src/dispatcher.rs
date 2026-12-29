@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::config::PenpotConfig;
 use crate::response;
+use crate::library;
 use crate::rpc::{self, PenpotCommand};
 use crate::shapes;
 use crate::transport::{BodyEncoding, PenpotHttp, PenpotRequest};
@@ -89,17 +90,19 @@ impl PenpotDispatcher {
             .map_err(|error| response::with_url(error, &request.url))
     }
 
-    /// Runs one semantic shape tool: it reads the file, answers a compact
-    /// payload and verifies writes by reading the file back.
-    fn dispatch_shape(
+    /// Runs one composite tool (a shape or a library read): it reads the file
+    /// and answers a bounded payload; a shape write verifies by reading the
+    /// file back.
+    fn dispatch_composite(
         &self,
         name: &str,
         args: &Value,
         sink: Option<ProgressSink>,
+        call: fn(&dyn PenpotHttp, &PenpotConfig, &str, &Value) -> Result<Value, PenpotterError>,
     ) -> Result<Value, PenpotterError> {
         let config = self.credentials.clone()?;
         emit(&sink, 0, format!("penpot: {name} requested"));
-        let payload = shapes::call(self.http.as_ref(), &config, name, args)?;
+        let payload = call(self.http.as_ref(), &config, name, args)?;
         emit(&sink, 1, format!("penpot: {name} answered"));
         Ok(response::text_result(&payload))
     }
@@ -108,7 +111,13 @@ impl PenpotDispatcher {
 impl ToolDispatcher for PenpotDispatcher {
     fn call(&self, name: &str, args: &Value, _meta: &Value, sink: Option<ProgressSink>) -> Value {
         if shapes::is_tool(name) {
-            return match self.dispatch_shape(name, args, sink) {
+            return match self.dispatch_composite(name, args, sink, shapes::call) {
+                Ok(result) => result,
+                Err(error) => error.to_tool_result(),
+            };
+        }
+        if library::is_tool(name) {
+            return match self.dispatch_composite(name, args, sink, library::call) {
                 Ok(result) => result,
                 Err(error) => error.to_tool_result(),
             };

@@ -2,9 +2,10 @@
 
 penpotter is a Model Context Protocol (MCP) server that drives **Penpot** through
 its REST/RPC API alone — no browser, no Penpot plugin, no Penpot MCP bridge. It
-exposes 19 tools: the 12 main-API RPCs (teams, projects, files), six semantic
+exposes 20 tools: the 12 main-API RPCs (teams, projects, files), six semantic
 shape tools that read and edit designs through Penpot's change protocol
-(`get-file` → `update-file` → read-back) and the identity tool `penpotter_info`.
+(`get-file` → `update-file` → read-back), the library reader
+`penpot_list_library` and the identity tool `penpotter_info`.
 
 MCP is served over **stdio** (default), **streamable HTTP** and the legacy
 **HTTP+SSE** transport; the tool surface is a frozen catalog embedded at compile
@@ -274,11 +275,12 @@ catalog file, an out-of-range `PORT` or a failing `bind`.
 | `penpot_duplicate_file` | `duplicate-file` | `fileId` (required) |
 | `penpot_delete_file` | `delete-file` | `fileId` (required) |
 | `penpot_list_shapes` | `get-file` (projection) | `fileId` (required), `pageId`, `type`, `nameContains`, `limit` (optional) |
-| `penpot_get_shape` | `get-file` (projection) | `fileId`, `shapeId` (required) |
+| `penpot_get_shape` | `get-file` (projection) | `fileId`, `shapeId` (required), `include` (optional: `text`, `fills`, `component`) |
 | `penpot_rename_shape` | `get-file` → `update-file` (`mod-obj`) → `get-file` | `fileId`, `shapeId`, `name` (required) |
 | `penpot_create_rect` | `get-file` → `update-file` (`add-obj`) → `get-file` | `fileId`, `name`, `x`, `y`, `width`, `height` (required), `pageId`, `frameId` (optional) |
 | `penpot_set_shape_geometry` | `get-file` → `update-file` (`mod-obj`, Transit) → `get-file` | `fileId`, `shapeId` (required), `x`, `y`, `width`, `height` (at least one required, and a value must differ from the stored box) |
 | `penpot_delete_shape` | `get-file` → `update-file` (`del-obj`) → `get-file` | `fileId`, `shapeId` (required), `pageId` (optional consistency check), `recursive` (optional, default `false`) |
+| `penpot_list_library` | `get-file` (projection) | `fileId` (required), `include` (optional: `colors`, `typographies`, `components`, `tokens`), `limit` (optional, default 50, max 200 per section) |
 
 Each RPC tool posts to `<base>/api/rpc/command/<rpc>` with a kebab-case JSON body
 (`team-id`, `file-id`, `project-id`, `search-term`, `is-shared`) and the
@@ -294,7 +296,18 @@ bounded result and never return the raw file — a design file carries thousands
 of shapes. `penpot_list_shapes` answers
 `{fileId, revn, pages, totalShapes, matched, returned, truncated, shapes:[{id,type,name,pageId}]}`
 and `penpot_get_shape` answers one shape's identity, placement, box and
-`selrect`. A write sends one `update-file` change against the revision just read
+`selrect` — plus, when the caller names it in `include`, the extra detail:
+`text` (the paragraph texts joined by newlines, the paragraph count, a bound of
+2000 characters with `textTruncated`, and the typography of the first
+paragraph), `fills` (`fills` and `strokes` as stored) or `component` (the
+instance flags `componentRoot`, `componentId`, `componentFile`, `componentPath`
+and `mainInstance`). A shape without a content tree answers `text: null`; `fills` and `strokes`
+answer the stored list (`[]` when the shape has none) and `null` only when the
+shape object carries no such attribute, and the five `component` keys are
+`null` when the shape is part of no component. An unknown include value is rejected
+before the file is read, and `include: []` counts as an omitted selector (the
+compact projection). A write sends
+one `update-file` change against the revision just read
 and then reads the file back: `penpot_rename_shape` answers
 `{…, name, observedName, verified, revnBefore, revnAfter}`, `penpot_create_rect`
 puts the rectangle into the given page and frame (default: the first page and
@@ -327,13 +340,27 @@ Penpot's `delete-shape` does (`get-children-ids`); a child that only points at
 its parent by `parentId` is not part of it. The page's root frame (the
 nil-UUID frame, or the page id) can never be deleted.
 
+Library metadata (`penpot_list_library`) is the bounded read of what the file
+carries beside its shapes: `colors` (`id`, `name`, `path`, `color`, `opacity`),
+`typographies` (`id`, `name`, `path` and the font attributes), `components`
+(`id`, `name`, `path`) and `tokens` (`tokensStatus` as stored plus one summary
+line per token set — type, set and item count; the token values stay in the
+file). Every section reports `count`, `returned`, `truncated` and `items`, and
+`limit` (default 50, max 200) bounds each requested section. `include` selects
+the sections (default: all four; an empty list counts as omitted). A section
+the file answer does not carry is empty rather than an error — Penpot omits
+`data.typographies` in files without typographies — and an unexpected
+`data.tokensLib` layout yields fewer token sets instead of failing the answer
+(the token library layout is not yet verified against a live file). Like the
+shape reads, the tool needs one `get-file` call.
+
 The frozen catalog lives in `test-fixtures/tool-catalog.json` and is the same
 file the server embeds at compile time (`registration::CATALOG_JSON`), so the
-served `tools/list` projection *is* the published fixture (19 tools). Tests
+served `tools/list` projection *is* the published fixture (20 tools). Tests
 assert that the served projection equals the fixture, that the catalog names
-equal `PenpotCommand::ALL` plus `penpotter_info` and the six shape tools, and
-that every advertised `inputSchema` matches what the argument mapper accepts
-(properties, required keys, `name` limits).
+equal `PenpotCommand::ALL` plus `penpotter_info`, the six shape tools and the
+library tool, and that every advertised `inputSchema` matches what the argument
+mapper accepts (properties, required keys, `name` limits).
 
 ## Error contract
 
@@ -416,6 +443,7 @@ Subcommands are positional, so a sandbox network allowlist can cover `program` +
 | `create-rect <file-id>` | one `add-obj` rectangle: create, read back, remove (scratch file only) |
 | `list-shapes <file-id>` | `penpot_list_shapes` through the tool layer (read-only) |
 | `get-shape <file-id> <shape-id>` | `penpot_get_shape` through the tool layer (read-only) |
+| `list-library <file-id>` | `penpot_list_library` through the tool layer (read-only) |
 | `add-rect <file-id> <name> <x> <y> <width> <height>` | `penpot_create_rect` through the tool layer |
 | `rename-shape <file-id> <shape-id> <name>` | `penpot_rename_shape` through the tool layer |
 | `set-geometry <file-id> <shape-id> <key>=<value> ...` | `penpot_set_shape_geometry` (`x`, `y`, `width`, `height`) |

@@ -108,6 +108,16 @@ fn args_from_schema(entry: &Value) -> Value {
                 Some("number") => json!(1.0),
                 Some("integer") => json!(1),
                 Some("boolean") => json!(true),
+                Some("array") => match schema["items"]["enum"]
+                    .as_array()
+                    .and_then(|values| values.first())
+                {
+                    Some(first) => json!([first]),
+                    // Without an enum a string item is sampled as a value, so
+                    // the mapper is really exercised; other item types stay empty.
+                    None if schema["items"]["type"] == json!("string") => json!(["value-1"]),
+                    None => json!([]),
+                },
                 _ => json!("value-1"),
             };
             args.insert(name.clone(), sample);
@@ -932,4 +942,208 @@ fn delete_shape_recursive_counts_a_nested_subtree() {
     let payload = payload(&deleted);
     assert_eq!(payload["deletedShapes"], json!(4), "frame, group and two rects");
     assert_eq!(payload["verified"], json!(true));
+}
+
+/// The page plus the text shape's content tree, fills, strokes and component
+/// flags: the detail scenario of `penpot_get_shape`.
+fn detailed_objects() -> Value {
+    let mut objects = page_objects();
+    let map = objects.as_object_mut().expect("objects map");
+    let text = map.get_mut(TEXT_ID).expect("text object");
+    text["content"] = json!({
+        "type": "root",
+        "children": [{
+            "type": "paragraph-set",
+            "children": [
+                {
+                    "type": "paragraph", "fontFamily": "sourcesanspro", "fontId": "sourcesanspro",
+                    "fontSize": "20", "fontWeight": "600", "fontStyle": "normal",
+                    "lineHeight": "1.2", "letterSpacing": "0", "textAlign": "left",
+                    "textTransform": "none", "textDecoration": "none",
+                    "children": [
+                        { "type": "text", "text": "Hello " },
+                        { "type": "text", "text": "world" }
+                    ]
+                },
+                {
+                    "type": "paragraph", "fontFamily": "sourcesanspro", "fontSize": "14",
+                    "children": [{ "type": "text", "text": "Second line" }]
+                }
+            ]
+        }]
+    });
+    text["fills"] = json!([{ "fill-color": "#f2f4f7", "fill-opacity": 1 }]);
+    text["strokes"] = json!([]);
+    text["componentRoot"] = json!(true);
+    text["mainInstance"] = json!(true);
+    text["componentId"] = json!("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
+    text["componentFile"] = json!("dddddddd-dddd-4ddd-8ddd-dddddddddddd");
+    text["componentPath"] = json!("/Card");
+    objects
+}
+
+fn detailed_file() -> Value {
+    file(12, detailed_objects())
+}
+
+fn get_shape_with(http: &Arc<RecordingHttp>, shape_id: &str, include: Value) -> Value {
+    support::dispatcher(Arc::clone(http)).call(
+        "penpot_get_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": shape_id, "include": include }),
+        &json!({}),
+        None,
+    )
+}
+
+#[test]
+fn get_shape_detail_text_answers_the_bounded_text_projection() {
+    let http = Arc::new(RecordingHttp::ok(detailed_file()));
+    let result = get_shape_with(&http, TEXT_ID, json!(["text"]));
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    let shape = &payload["shape"];
+    let text = &shape["text"];
+    assert_eq!(text["text"], json!("Hello world\nSecond line"));
+    assert_eq!(text["paragraphs"], json!(2));
+    assert_eq!(text["textTruncated"], json!(false));
+    assert_eq!(text["fontFamily"], json!("sourcesanspro"));
+    assert_eq!(text["fontSize"], json!("20"));
+    assert_eq!(text["fontWeight"], json!("600"));
+    assert_eq!(text["lineHeight"], json!("1.2"));
+    // The compact projection stays: identity and placement travel along.
+    assert_eq!(shape["id"], json!(TEXT_ID));
+    assert_eq!(shape["x"], json!(1));
+    let rendered = support::text_of(&result);
+    assert!(!rendered.contains("fills"), "only text was asked for: {rendered}");
+    assert!(!rendered.contains("component"), "only text was asked for: {rendered}");
+}
+
+#[test]
+fn get_shape_detail_text_is_null_for_a_shape_without_content() {
+    let http = Arc::new(RecordingHttp::ok(plain_file(12)));
+    let result = get_shape_with(&http, RECT_ID, json!(["text"]));
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["shape"]["text"], Value::Null);
+    assert_eq!(payload["shape"]["id"], json!(RECT_ID));
+}
+
+#[test]
+fn get_shape_detail_text_bounds_a_long_text_and_flags_the_cut() {
+    let mut objects = detailed_objects();
+    let long = "x".repeat(5000);
+    objects
+        .as_object_mut()
+        .expect("objects map")
+        .get_mut(TEXT_ID)
+        .expect("text object")["content"] = json!({
+            "type": "root",
+            "children": [{
+                "type": "paragraph-set",
+                "children": [{
+                    "type": "paragraph", "fontFamily": "sourcesanspro",
+                    "children": [{ "type": "text", "text": long }]
+                }]
+            }]
+        });
+    let http = Arc::new(RecordingHttp::ok(file(12, objects)));
+    let result = get_shape_with(&http, TEXT_ID, json!(["text"]));
+    let payload = payload(&result);
+    let text = &payload["shape"]["text"];
+    assert_eq!(text["textTruncated"], json!(true));
+    assert_eq!(
+        text["text"].as_str().map(|value| value.chars().count()),
+        Some(2000),
+        "the text projection is bounded"
+    );
+}
+
+#[test]
+fn get_shape_detail_fills_answers_fills_and_strokes() {
+    let http = Arc::new(RecordingHttp::ok(detailed_file()));
+    let result = get_shape_with(&http, TEXT_ID, json!(["fills"]));
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    let shape = &payload["shape"];
+    assert_eq!(shape["fills"][0]["fill-color"], json!("#f2f4f7"));
+    assert_eq!(shape["fills"][0]["fill-opacity"], json!(1));
+    assert_eq!(shape["strokes"], json!([]));
+    assert!(
+        !shape.as_object().expect("shape object").contains_key("text"),
+        "text was not asked for"
+    );
+}
+
+#[test]
+fn get_shape_detail_component_answers_the_instance_flags() {
+    let http = Arc::new(RecordingHttp::ok(detailed_file()));
+    let result = get_shape_with(&http, TEXT_ID, json!(["component"]));
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let detail_payload = payload(&result);
+    let component = &detail_payload["shape"]["component"];
+    assert_eq!(component["componentRoot"], json!(true));
+    assert_eq!(component["mainInstance"], json!(true));
+    assert_eq!(
+        component["componentId"],
+        json!("cccccccc-cccc-4ccc-8ccc-cccccccccccc")
+    );
+    assert_eq!(
+        component["componentFile"],
+        json!("dddddddd-dddd-4ddd-8ddd-dddddddddddd")
+    );
+    assert_eq!(component["componentPath"], json!("/Card"));
+
+    // A shape without component flags answers the same keys as null.
+    let plain = Arc::new(RecordingHttp::ok(plain_file(12)));
+    let result = get_shape_with(&plain, RECT_ID, json!(["component"]));
+    let plain_payload = payload(&result);
+    let component = &plain_payload["shape"]["component"];
+    assert_eq!(component["componentRoot"], Value::Null);
+    assert_eq!(component["componentId"], Value::Null);
+    assert_eq!(component["mainInstance"], Value::Null);
+}
+
+#[test]
+fn get_shape_detail_combines_several_includes_and_sends_no_extra_request() {
+    let http = Arc::new(RecordingHttp::ok(detailed_file()));
+    let result = get_shape_with(&http, TEXT_ID, json!(["text", "fills"]));
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["shape"]["text"]["paragraphs"], json!(2));
+    assert_eq!(payload["shape"]["fills"][0]["fill-color"], json!("#f2f4f7"));
+    assert!(
+        !payload["shape"]
+            .as_object()
+            .expect("shape object")
+            .contains_key("component"),
+        "component was not asked for"
+    );
+    assert_eq!(http.calls().len(), 1, "one get-file answers the detail");
+}
+
+#[test]
+fn get_shape_detail_rejects_an_unknown_include_value_without_a_request() {
+    let http = Arc::new(RecordingHttp::ok(detailed_file()));
+    let result = get_shape_with(&http, TEXT_ID, json!(["text", "shadow"]));
+    assert!(support::is_error(&result), "{}", support::text_of(&result));
+    let text = support::text_of(&result);
+    assert!(text.contains("contract.invalid_arguments"), "{text}");
+    assert!(text.contains("shadow"), "the rejected value is named: {text}");
+    assert!(
+        text.contains("text") && text.contains("fills") && text.contains("component"),
+        "the allowed values are named: {text}"
+    );
+    assert!(http.calls().is_empty(), "a rejected call reads nothing");
+}
+
+#[test]
+fn get_shape_detail_empty_include_counts_as_absent() {
+    let http = Arc::new(RecordingHttp::ok(detailed_file()));
+    let result = get_shape_with(&http, TEXT_ID, json!([]));
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    let shape = payload["shape"].as_object().expect("shape object");
+    assert!(!shape.contains_key("text"), "empty include stays compact");
+    assert!(!shape.contains_key("fills"));
+    assert!(!shape.contains_key("component"));
 }

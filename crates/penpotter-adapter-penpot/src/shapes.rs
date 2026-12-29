@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use crate::args::Args;
 use crate::change;
 use crate::config::PenpotConfig;
+use crate::detail::{self, ShapeDetail};
 use crate::files::{self, ShapeRef};
 use crate::objects::{rect_object, RectBox};
 use crate::geometry;
@@ -73,11 +74,7 @@ fn list_shapes(
     let needle = args
         .optional_string("nameContains")?
         .map(|text| text.to_lowercase());
-    let limit = match args.optional_u64("limit")? {
-        Some(0) => return Err(args.invalid("argument limit must be at least 1")),
-        Some(value) => (value as usize).min(MAX_LIMIT),
-        None => DEFAULT_LIMIT,
-    };
+    let limit = args.optional_limit("limit", DEFAULT_LIMIT, MAX_LIMIT)?;
 
     let file = change::get_file(http, config, &file_id)?;
     let revision = files::parse_revision(&file)?;
@@ -136,9 +133,10 @@ fn get_shape(
     args: &Value,
 ) -> Result<Value, PenpotterError> {
     let args = Args::new("penpot_get_shape", args)?;
-    args.allow(&["fileId", "shapeId"])?;
+    args.allow(&["fileId", "shapeId", "include"])?;
     let file_id = args.required_string("fileId")?;
     let shape_id = args.required_string("shapeId")?;
+    let wants = include_detail(&args)?;
 
     let file = change::get_file(http, config, &file_id)?;
     let revision = files::parse_revision(&file)?;
@@ -147,15 +145,32 @@ fn get_shape(
         .ok_or_else(|| not_found("penpot_get_shape", &shape_id, &revision.id))?;
     let shape = files::find_shape_object(&file, &shape_id)?
         .ok_or_else(|| not_found("penpot_get_shape", &shape_id, &revision.id))?;
+    let mut projected = projection(shape, &page_id);
+    if let Some(map) = projected.as_object_mut() {
+        for (key, value) in detail::detail_fields(shape, &wants) {
+            map.insert(key, value);
+        }
+    }
     Ok(json!({
         "fileId": revision.id,
         "revn": revision.revn,
-        "shape": projection(shape, &page_id),
+        "shape": projected,
     }))
 }
 
+/// The detail an `include` selector asks for; an absent selector stays the
+/// compact projection and an unknown name is an invalid argument (rejected
+/// before the file is read).
+fn include_detail(args: &Args) -> Result<Vec<ShapeDetail>, PenpotterError> {
+    match args.optional_string_list("include")? {
+        Some(values) => detail::parse_include(&values).map_err(|message| args.invalid(&message)),
+        None => Ok(Vec::new()),
+    }
+}
+
 /// Identity, placement and box of a shape — never the whole object, so fills,
-/// strokes and text content stay in the file.
+/// strokes and text content stay in the file unless the caller names them in
+/// `include` (see [`crate::detail`]).
 fn projection(shape: &Value, page_id: &str) -> Value {
     json!({
         "id": shape.get("id"),

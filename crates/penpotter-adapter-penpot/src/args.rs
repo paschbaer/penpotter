@@ -94,6 +94,30 @@ impl Args {
         }
     }
 
+    /// An optional list-of-strings argument: a JSON array of non-empty
+    /// strings. An absent key, `null` and an empty array all count as absent.
+    pub fn optional_string_list(&self, key: &str) -> Result<Option<Vec<String>>, PenpotterError> {
+        match self.map.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Array(items)) if items.is_empty() => Ok(None),
+            Some(Value::Array(items)) => {
+                let mut out = Vec::with_capacity(items.len());
+                for item in items {
+                    match item {
+                        Value::String(text) if !text.trim().is_empty() => out.push(text.clone()),
+                        _ => {
+                            return Err(self.invalid(&format!(
+                                "argument {key} must be a list of non-empty strings"
+                            )))
+                        }
+                    }
+                }
+                Ok(Some(out))
+            }
+            Some(_) => Err(self.invalid(&format!("argument {key} must be a list of strings"))),
+        }
+    }
+
     /// A required finite number argument.
     pub fn required_number(&self, key: &str) -> Result<f64, PenpotterError> {
         match self.map.get(key) {
@@ -118,6 +142,22 @@ impl Args {
                 .map(Some)
                 .ok_or_else(|| self.invalid(&format!("argument {key} must be a finite number"))),
             Some(_) => Err(self.invalid(&format!("argument {key} must be a number"))),
+        }
+    }
+
+    /// A bounded count argument: absent or `null` is `default`, `0` is
+    /// rejected and a value above `max` is capped at `max`. The conversion
+    /// saturates, so a huge number never wraps on a 32-bit target.
+    pub fn optional_limit(
+        &self,
+        key: &str,
+        default: usize,
+        max: usize,
+    ) -> Result<usize, PenpotterError> {
+        match self.optional_u64(key)? {
+            Some(0) => Err(self.invalid(&format!("argument {key} must be at least 1"))),
+            Some(value) => Ok(usize::try_from(value).unwrap_or(usize::MAX).min(max)),
+            None => Ok(default),
         }
     }
 

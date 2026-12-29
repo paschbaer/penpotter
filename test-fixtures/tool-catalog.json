@@ -249,7 +249,7 @@
   },
   {
     "name": "penpot_get_shape",
-    "description": "Read one shape of a Penpot file through a compact projection (identity, placement, box).",
+    "description": "Read one shape of a Penpot file through a compact projection (identity, placement, box); include names extra detail (text, fills, component) the answer adds.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -260,6 +260,15 @@
         "shapeId": {
           "type": "string",
           "description": "Shape id inside that file."
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["text", "fills", "component"]
+          },
+          "uniqueItems": true,
+          "description": "Optional: extra detail of the shape — text (content and typography), fills (fills and strokes) or component (instance flags). Without it (or with an empty list) the answer stays the compact projection."
         }
       },
       "required": ["fileId", "shapeId"],
@@ -405,6 +414,36 @@
         }
       },
       "required": ["fileId", "shapeId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_list_library",
+    "description": "Read the library metadata of one Penpot file (get-file): colors, typographies, components and token sets, bounded per section. Token sets are summarised by type, set and item count — the token values stay in the file.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "description": "Penpot file id."
+        },
+        "include": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["colors", "typographies", "components", "tokens"]
+          },
+          "uniqueItems": true,
+          "description": "Optional: the sections to answer (default all four; an empty list counts as omitted)."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "Maximum number of items per section (default 50, max 200)."
+        }
+      },
+      "required": ["fileId"],
       "additionalProperties": false
     }
   }
