@@ -11,6 +11,7 @@ use axum::http::{Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
 use penpotter_core::ToolDispatcher;
+use penpotter_mcp_server::http::guard::HostGuard;
 use penpotter_mcp_server::http::{router, HttpState};
 use penpotter_mcp_server::registration;
 use penpotter_mcp_server::sse::audit::StderrAudit;
@@ -45,6 +46,7 @@ pub fn app_with(auth_token: Option<&str>, sse_max_sessions: usize) -> Router {
         sse_keep_alive_ms: 50,
         port: 3003,
         bind_host: "127.0.0.1".to_string(),
+        guard: Arc::new(HostGuard::default_guard()),
     });
     router(state)
 }
@@ -56,8 +58,14 @@ pub struct Reply {
     pub session_id: Option<String>,
 }
 
-/// Sends one request through the router and reads the whole body.
-pub async fn send(app: Router, req: Request<Body>) -> Reply {
+/// Sends one request through the router and reads the whole body. A request
+/// without a `Host` header gets `127.0.0.1:3003`, so the Host/Origin guard
+/// accepts it; a test that wants another Host sets its own header.
+pub async fn send(app: Router, mut req: Request<Body>) -> Reply {
+    if req.headers().get("host").is_none() {
+        req.headers_mut()
+            .insert("host", "127.0.0.1:3003".parse().expect("host value"));
+    }
     let resp = app.oneshot(req).await.expect("router answers");
     let status = resp.status();
     let content_type = resp

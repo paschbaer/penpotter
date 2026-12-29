@@ -21,6 +21,10 @@ None.
 
 | ID | Finding | Resolution |
 |---|---|---|
+| F-P8-4 | README did not explain the two Penpot token kinds | README "Penpot access token" names the personal access token (`access-tokens` flag) and the MCP token (`urn:penpot:mcp-token`, type `mcp`, `:allow-mcp` routes, `mcp` or `access-tokens` flag), plus the `x-client` header |
+| F-P8-3 | no Host/Origin guard on the HTTP endpoints (DNS rebinding / foreign pages) | `http/guard.rs`: `HostGuard` from `PENPOTTER_ALLOWED_HOSTS` (default `localhost, 127.0.0.1, [::1]`, `*` allows any, invalid entry is a startup error), applied as an axum layer over the whole router; 403 + JSON-RPC `-32000` naming the variable; `tests/host_guard.rs` (9 tests), env contract + pinned fixture updated |
+| F-P8-2 | guest requests to Penpot's command routes hit `client-header-check` (403) | the HTTPS transport sends `x-client: penpotter`; test `every_request_sends_the_x_client_header` |
+| F-P8-1 | `LEGACY_PATH_PREFIX` was `/api/main/`, a 404 on Penpot | `LEGACY_PATH_PREFIX = "/api/main/methods/"` (Penpot `app/rpc.clj`), configuration test and README corrected |
 | F-P7-5 | the geometry tool schema admits a no-op call | `anyOf` over `x`/`y`/`width`/`height` and a description that names the constraint in `test-fixtures/tool-catalog.json`; test `the_geometry_schema_demands_at_least_one_geometry_key` |
 | F-P7-4 | `transit::string` unused; `transit::uuid` unvalidated | `transit::string` removed; `transit::is_uuid` added and `change::update_file_transit` rejects a non-UUID file/session id before building the body; test `a_non_uuid_id_is_rejected_before_the_change_is_sent` |
 | F-P7-3 | the catalog drift guard skipped the shape tools | `tests/catalog_mapping_drift.rs` now selects `shapes::is_tool` entries too, samples ids as UUIDs and integers/numbers per schema type, serves a readable fake `get-file` and asserts the same `!is_error` contract for all 18 tools; sensitivity was verified manually (fixture `maxLength` tampered to 251, and the number sample tampered to a string — each made the guard fail before the revert) |

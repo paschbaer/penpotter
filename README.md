@@ -72,6 +72,22 @@ Create a personal access token in your Penpot account settings and pass it in
   `contract.configuration_missing`. The process never refuses to start for a
   missing credential, and the token never appears in errors or diagnostics.
 
+Penpot has two token kinds and the difference matters for self-hosted
+instances (source: `backend/src/app/http/access_token.clj` in penpot):
+
+- a **personal access token** needs the `access-tokens` flag on the instance;
+- an **MCP token** is issued with the issuer `urn:penpot:mcp-token` and the
+  token type `mcp`. It only reaches the RPC routes that opt in
+  (`:allow-mcp`, which `/api/rpc/command/…` does) and needs either the `mcp` or
+  the `access-tokens` flag.
+
+penpotter sends the token as `Authorization: Token <token>` — the same header
+the official Penpot MCP backend client uses — so any token that is accepted on
+the command routes works. It also sends `x-client: penpotter` on every
+request: Penpot's `client-header-check` middleware answers 403 to a command
+call without that header when the `client-header-check-middleware` flag is
+enabled.
+
 ## Configuration
 
 All settings are environment variables. Empty values count as unset; unparsable
@@ -83,7 +99,7 @@ or zero numeric values fall back to their default.
 |---|---|---|
 | `PENPOTTER_PENPOT_TOKEN` | unset | Penpot access token (`Authorization: Token …`); required by every `penpot_*` call |
 | `PENPOTTER_PENPOT_BASE_URL` | `https://design.penpot.app` | Penpot origin; endpoints resolve to `<base><prefix><rpc>` |
-| `PENPOTTER_PENPOT_PATH_PREFIX` | `/api/rpc/command/` | RPC path prefix below the origin, normalized to `/…/`; `/api/main/` for deployments that only serve the legacy route |
+| `PENPOTTER_PENPOT_PATH_PREFIX` | `/api/rpc/command/` | RPC path prefix below the origin, normalized to `/…/`; `/api/main/methods/` selects the legacy command route |
 | `PENPOTTER_PENPOT_TIMEOUT_MS` | `30000` | Penpot HTTP request timeout in milliseconds; a positive number wins and is clamped to 100–120000 |
 
 ### Server and transport
@@ -95,6 +111,7 @@ or zero numeric values fall back to their default.
 | `PENPOTTER_ALLOW_NON_LOOPBACK` | unset | operator opt-in (`1`/`true`/`yes`) for a non-loopback bind host (containers) |
 | `PORT` | `3003` | HTTP listen port |
 | `PENPOTTER_AUTH_TOKEN` | unset | when set, the HTTP endpoints require `Authorization: Bearer <token>` |
+| `PENPOTTER_ALLOWED_HOSTS` | `localhost, 127.0.0.1, [::1]` | comma-separated hostnames allowed in the `Host` and `Origin` headers (no scheme, no port; IPv6 in brackets); `*` allows any hostname |
 | `PENPOTTER_WORKSPACE_ROOT` | process cwd | workspace root shown in the ready line and the startup report |
 | `KEEP_ALIVE_TIMEOUT_MS` | `65000` | HTTP keep-alive timeout; the headers timeout is this value + 5000 ms |
 
@@ -188,8 +205,21 @@ Request rules for `POST /mcp`:
 
 Bearer auth: with `PENPOTTER_AUTH_TOKEN` set, `/mcp`, `/sse` and `/messages`
 require `Authorization: Bearer <token>` (timing-safe digest compare); `/health`
-stays open. `/sse` also requires `Accept: text/event-stream` (406 otherwise) and
-answers a new session with 503 when `PENPOTTER_SSE_MAX_SESSIONS` is reached.
+stays open. `/sse` also requires `Accept: text/event-stream` (406 otherwise)
+and answers a new session with 503 when `PENPOTTER_SSE_MAX_SESSIONS` is reached.
+
+Host/Origin guard: every route is behind an allowlist that mirrors the official
+penpot-mcp `RequestGuard`. The `Host` header must name an allowed hostname
+(DNS rebinding protection) and, when present, the `Origin` header must too
+(foreign pages); both are compared by hostname only, the port is ignored, and a
+request without an `Origin` header (every non-browser MCP client) passes. A
+rejected request answers **403** with the JSON-RPC error `-32000` and a message
+naming `PENPOTTER_ALLOWED_HOSTS`. The default allowlist is the loopback
+hostnames `localhost`, `127.0.0.1` and `[::1]`; a reverse proxy, a container
+hostname or a custom `PENPOTTER_BIND_HOST` must be listed in
+`PENPOTTER_ALLOWED_HOSTS` (or `*` disables the check). An invalid entry aborts
+startup with `fatal:` (entry with scheme or port), and a request without any
+`Host` header is rejected like a foreign one.
 
 MCP client configuration for the HTTP transport:
 
@@ -388,8 +418,9 @@ Subcommands are positional, so a sandbox network allowlist can cover `program` +
 
 ### Live findings (design.penpot.app, verified)
 
-- **Path prefix:** `/api/rpc/command/<rpc>` answers; `/api/main/<rpc>` returns
-  HTTP 404. The adapter defaults to `/api/rpc/command/`.
+- **Path prefix:** `/api/rpc/command/<rpc>` answers; the legacy command route
+  is `/api/main/methods/<rpc>` (the adapter's `LEGACY_PATH_PREFIX`). The
+  adapter defaults to `/api/rpc/command/`.
 - **Content negotiation:** the API supports `application/json` and
   `application/transit+json`; **transit is the default**. The transport sends
   `Accept: application/json`, otherwise Penpot answers Transit-encoded bodies.

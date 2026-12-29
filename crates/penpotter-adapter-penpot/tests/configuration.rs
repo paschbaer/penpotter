@@ -139,6 +139,9 @@ fn the_legacy_prefix_can_be_selected_and_reaches_the_endpoint() {
         _ => None,
     })
     .expect("configuration resolves");
-    assert_eq!(config.path_prefix(), "/api/main/");
-    assert_eq!(config.endpoint("get-file"), "https://design.penpot.app/api/main/get-file");
+    assert_eq!(config.path_prefix(), "/api/main/methods/");
+    assert_eq!(
+        config.endpoint("get-file"),
+        "https://design.penpot.app/api/main/methods/get-file"
+    );
 }

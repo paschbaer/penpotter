@@ -27,6 +27,7 @@ use crate::startup::{self, StartupConfig};
 use crate::wire;
 
 pub(crate) mod auth;
+pub mod guard;
 pub(crate) mod media;
 pub(crate) mod progress;
 
@@ -41,6 +42,8 @@ pub struct HttpState {
     pub sse_keep_alive_ms: u64,
     pub port: u16,
     pub bind_host: String,
+    /// Host/Origin allowlist guarding every route.
+    pub guard: Arc<guard::HostGuard>,
 }
 
 fn rpc_error_frame(code: i64, message: &str) -> Value {
@@ -151,6 +154,7 @@ async fn mcp_post(
 
 pub fn router(state: Arc<HttpState>) -> Router {
     let sse = Arc::clone(&state.sse);
+    let guard = Arc::clone(&state.guard);
     Router::new()
         .route("/health", get(health))
         .route(
@@ -159,6 +163,12 @@ pub fn router(state: Arc<HttpState>) -> Router {
         )
         .with_state(state)
         .merge(crate::sse::router(sse))
+        .layer(axum::middleware::from_fn(
+            move |request: axum::extract::Request, next: axum::middleware::Next| {
+                let guard = Arc::clone(&guard);
+                async move { guard::guard_requests(guard, request, next).await }
+            },
+        ))
 }
 
 /// Binds `host:port` (loopback-constrained by StartupConfig) and serves the

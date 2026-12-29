@@ -39,6 +39,12 @@ pub const MAX_TIMEOUT: Duration = Duration::from_millis(120_000);
 pub const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 /// Environment variable overriding the per-request timeout (milliseconds).
 pub const TIMEOUT_ENV: &str = "PENPOTTER_PENPOT_TIMEOUT_MS";
+/// Request header carrying the client name. Penpot's `client-header-check`
+/// middleware answers 403 to a command request without it when the
+/// `client-header-check-middleware` flag is enabled.
+pub const CLIENT_HEADER: &str = "x-client";
+/// Value sent in [`CLIENT_HEADER`].
+pub const CLIENT_NAME: &str = "penpotter";
 
 /// Resolves the timeout: a positive number of milliseconds wins, clamped to
 /// [`MIN_TIMEOUT`]..=[`MAX_TIMEOUT`]; anything else (absent, blank, unparsable,
@@ -98,6 +104,7 @@ impl PenpotHttp for ReqwestTransport {
             .client
             .post(&request.url)
             .header(AUTHORIZATION, authorization)
+            .header(CLIENT_HEADER, CLIENT_NAME)
             .header(CONTENT_TYPE, request.encoding.content_type())
             .header(ACCEPT, request.accept.content_type())
             .body(request.body.to_string())

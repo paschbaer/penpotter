@@ -12,8 +12,10 @@ pub const TOKEN_ENV: &str = "PENPOTTER_PENPOT_TOKEN";
 pub const PATH_PREFIX_ENV: &str = "PENPOTTER_PENPOT_PATH_PREFIX";
 /// Default RPC path prefix (the canonical command route of the Penpot API).
 pub const DEFAULT_PATH_PREFIX: &str = "/api/rpc/command/";
-/// Legacy RPC path prefix still served by some Penpot deployments.
-pub const LEGACY_PATH_PREFIX: &str = "/api/main/";
+/// Legacy RPC path prefix: Penpot serves the same commands under
+/// `/api/main/methods/<method-name>` (the route the official Penpot MCP
+/// backend client uses). Both routes are wrapped by the same middleware.
+pub const LEGACY_PATH_PREFIX: &str = "/api/main/methods/";
 
 /// Normalizes a configured prefix to `<leading slash><...><trailing slash>`.
 pub fn normalize_prefix(raw: Option<&str>) -> String {

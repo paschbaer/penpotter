@@ -33,6 +33,11 @@ pub fn env_contract() -> Value {
             "default": null,
             "source": "http/auth.rs (timing-safe digest compare)",
         },
+        "PENPOTTER_ALLOWED_HOSTS": {
+            "role": "comma-separated hostnames allowed in Host and Origin headers (default loopback; '*' allows any)",
+            "default": ["localhost", "127.0.0.1", "[::1]"],
+            "source": "http/guard.rs (HostGuard::from_env)",
+        },
         "PENPOTTER_TRANSPORT": {
             "role": "transport selection; 'http' selects the streamable-HTTP transport",
             "default": "stdio",

@@ -16,6 +16,7 @@ use penpotter_adapter_penpot::{
     timeout_from_env, PenpotDispatcher, PenpotHttp, ReqwestTransport, UnavailableTransport,
 };
 use penpotter_core::ToolDispatcher;
+use penpotter_mcp_server::http::guard::HostGuard;
 use penpotter_mcp_server::http::{self, HttpState};
 use penpotter_mcp_server::registration::{self, ToolRegistry};
 use penpotter_mcp_server::routing::RoutingDispatcher;
@@ -154,6 +155,10 @@ fn run_http(catalog_path: Option<&str>) {
         cfg.sse_keep_alive_ms,
         cfg.auth_token.clone(),
     ));
+    let guard = match HostGuard::from_env() {
+        Ok(guard) => guard,
+        Err(error) => fatal(&error),
+    };
     let state = Arc::new(HttpState {
         dispatcher,
         sse,
@@ -162,6 +167,7 @@ fn run_http(catalog_path: Option<&str>) {
         sse_keep_alive_ms: cfg.sse_keep_alive_ms,
         port: cfg.port,
         bind_host: cfg.bind_host.clone(),
+        guard: Arc::new(guard),
     });
     let rt = match tokio::runtime::Runtime::new() {
         Ok(rt) => rt,

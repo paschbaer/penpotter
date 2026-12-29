@@ -171,6 +171,12 @@ history (snapshot revn 62).
   live-verified on the scratch file (revn 79 → 83, `verified: true`); probes
   moved to `probes.rs`. Tests: 217 green, clippy clean.
 
+- 2026-12-28: alignment with the official penpot-mcp sources (A–D, F-P8-1…4):
+  legacy prefix `/api/main/methods/`, `x-client: penpotter` header on every
+  Penpot request, Host/Origin guard (`PENPOTTER_ALLOWED_HOSTS`, loopback
+  default, 403 + `-32000`) over the whole HTTP router, README section on the
+  token kinds. Tests: 232 green, clippy clean.
+
 - 2026-12-28: review follow-ups F-P7-1 … F-P7-5 handled in a guidance workflow on
   `feature/003-fix-review-findings`: cross-page frame rejected in
   `penpot_create_rect`, fallible `find_shape`/`find_shape_object` (malformed

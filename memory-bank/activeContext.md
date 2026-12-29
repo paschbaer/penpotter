@@ -47,7 +47,11 @@ RPCs are mapped so a saved version can be listed, previewed and restored.
 
 ## Live findings (design.penpot.app, 2026-12-28)
 
-- RPC path prefix `/api/rpc/command/` (`/api/main/` → 404).
+- RPC path prefix `/api/rpc/command/`; the legacy command route is
+  `/api/main/methods/<rpc>` (Penpot `app/rpc.clj`), not `/api/main/<rpc>`.
+- Penpot's command routes run `sec/client-header-check` (403 without an
+  `x-client` header when the flag `client-header-check-middleware` is on);
+  the transport sends `x-client: penpotter`.
 - `Accept: application/json` is required; Penpot answers Transit by default.
 - Body keys of all 12 adapter RPCs pass Penpot's `params-validation`.
 - `get-file` answers `data.pagesIndex` (camelCase) with the page objects and

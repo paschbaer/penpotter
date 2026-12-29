@@ -82,6 +82,21 @@ fn a_successful_call_sends_the_token_header_and_decodes_the_body() {
 }
 
 #[test]
+fn every_request_sends_the_x_client_header() {
+    let server = one_shot(http_response("200 OK", "{}"), Duration::ZERO);
+
+    let _ = client(5_000)
+        .post_json(&request(server.addr))
+        .expect("transport answers");
+
+    let raw = server.seen.recv().expect("request captured").to_lowercase();
+    assert!(
+        raw.contains("x-client: penpotter"),
+        "penpot's client-header-check middleware needs x-client: {raw}"
+    );
+}
+
+#[test]
 fn an_unauthorized_answer_keeps_the_status_and_the_penpot_error_body() {
     let body = r#"{"type":"authentication","code":"invalid-token"}"#;
     let server = one_shot(http_response("401 Unauthorized", body), Duration::ZERO);
