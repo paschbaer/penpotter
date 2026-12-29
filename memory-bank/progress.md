@@ -13,10 +13,11 @@ Transit-encoded `update-file` bodies with the short record tags `rect`/`point`
 guidance workflow and merged into `develop` (fast-forward, branch deleted); the
 independent review's three MEDIUM findings were fixed in a follow-up commit;
 `penpot_delete_shape` (`feature/005-delete-shape-tool`) was merged into `develop`
-fast-forward on 2026-12-29 (branch deleted). On `feature/shape-detail-library`
-(2026-12-29): the opt-in shape detail (`penpot_get_shape` `include`) and the
-library reader `penpot_list_library` — 20 catalog entries, 261 tests green,
-clippy clean.
+fast-forward on 2026-12-29 (branch deleted). `feature/shape-detail-library` — the
+opt-in shape detail (`penpot_get_shape` `include`) and the library reader
+`penpot_list_library` — was merged into `develop` fast-forward on 2026-12-29 as
+well (branch deleted): 20 catalog entries, 261 tests green, clippy clean, release
+build green (`target/release/penpotter-mcp-server.exe`).
 
 ## Completed
 
@@ -226,3 +227,9 @@ history (snapshot revn 62).
   the cheap low ones fixed, three follow-ups tracked (F-SDL-1..3); a round-2
   review of the fixes raised five low/info doc and projection items, all fixed. Tests: 261
   green, clippy clean. Live smoke pending (no network in the session).
+- 2026-12-29: `feature/shape-detail-library` merged into `develop` (fast-forward
+  to `82e9090`, branch deleted). Post-merge verification on `develop`: clippy
+  clean, 261 tests green, `cargo build --release` green (workspace: 5m59s,
+  `target/release/penpotter-mcp-server.exe` 5.4 MB plus `penpotter-spike.exe`
+  and `catalog-dump.exe`). `develop` is local only — `origin/develop` is two
+  commits behind (push not requested).

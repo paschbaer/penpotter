@@ -15,7 +15,9 @@ previewed and restored.
 
 - `develop` holds the merged P1/P2, P3 and shape-tool work, including the sixth
   shape tool `penpot_delete_shape` (`feature/005-delete-shape-tool` merged
-  fast-forward 2026-12-29, branch deleted).
+  fast-forward 2026-12-29, branch deleted) and the shape detail + library reader
+  (`feature/shape-detail-library` merged fast-forward 2026-12-29 to `82e9090`,
+  branch deleted; release build green on `develop`).
 - `crates/penpotter-adapter-penpot/src/files.rs`: file model subset
   (`FileRevision`, `pages`, `select_shape`, `find_shape`, `list_shapes`,
   `find_shape_object`, `shape_keys_lines`, `root_frame_id`, `page_with_root`,
@@ -49,13 +51,13 @@ previewed and restored.
 - `transport.rs` / `reqwest_transport.rs`: a request carries a body encoding
   (`application/json` or `application/transit+json`) and an `Accept` media type;
   the answer is requested as JSON.
-- `detail.rs` (feature branch `feature/shape-detail-library`): the opt-in
+- `detail.rs` (merged into `develop`): the opt-in
   shape detail — `ShapeDetail` (Text, Fills, Component), `parse_include`,
   `detail_fields`; the text projection joins the paragraph texts, counts the
   paragraphs, bounds the text at 2000 characters (`textTruncated`) and carries
   the typography of the first paragraph; `fills` adds `fills` + `strokes`,
   `component` the five instance flags; a missing datum is `null`.
-- `library.rs` (feature branch `feature/shape-detail-library`):
+- `library.rs` (merged into `develop`):
   `penpot_list_library` — `TOOL_NAMES`, `is_tool`, `call`, sections `colors`,
   `typographies`, `components`, `tokens` (`tokensStatus` + one `{type, set,
   count}` line per token set, never the values), each `{count, returned,
@@ -175,6 +177,8 @@ F-P7-5 geometry schema admitted a no-op call.
 2. Three follow-ups are open (`remaining-work-plan.md`: F-SDL-1, F-SDL-2,
    F-SDL-3); the earlier entries in that file are handled.
 3. `arch-gate` stays `required: false` until a GitNexus index exists.
+4. `develop` is local only: `origin/develop` lags behind by two commits (push
+   pending, not requested).
 
 ## Open Questions
 
