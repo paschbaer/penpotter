@@ -21,7 +21,7 @@
 
 use serde_json::{json, Value};
 
-use crate::files::RectBox;
+use crate::objects::RectBox;
 use crate::transit;
 
 /// The stored box of a shape (`x`, `y`, `width`, `height`); `None` when the

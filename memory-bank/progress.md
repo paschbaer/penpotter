@@ -3,16 +3,17 @@
 ## Overall Status
 
 **Phase:** P3 change protocol — **merged into `develop`** (2026-12-28).
-`mod-obj` and `add-obj`/`del-obj` are proven live end to end, the five semantic
+`mod-obj` and `add-obj`/`del-obj` are proven live end to end, the six semantic
 shape tools (`penpot_list_shapes`, `penpot_get_shape`, `penpot_rename_shape`,
-`penpot_create_rect`, `penpot_set_shape_geometry`) are live verified on the
-scratch file, and the file-history RPCs restore a saved version (design file
-restored to snapshot revn 62). Geometry writes go over Transit-encoded
-`update-file` bodies with the short record tags `rect`/`point` (F-P6-1
-resolved). The five review follow-ups F-P7-1 … F-P7-5 were handled in a guidance
-workflow and merged into `develop` (fast-forward, branch deleted); the
+`penpot_create_rect`, `penpot_set_shape_geometry`, `penpot_delete_shape`) are
+live verified on the scratch file, and the file-history RPCs restore a saved
+version (design file restored to snapshot revn 62). Geometry writes go over
+Transit-encoded `update-file` bodies with the short record tags `rect`/`point`
+(F-P6-1 resolved). The five review follow-ups F-P7-1 … F-P7-5 were handled in a
+guidance workflow and merged into `develop` (fast-forward, branch deleted); the
 independent review's three MEDIUM findings were fixed in a follow-up commit;
-222 tests green, clippy clean.
+`penpot_delete_shape` (`feature/005-delete-shape-tool`) was merged into `develop`
+fast-forward on 2026-12-29 (branch deleted); 241 tests green, clippy clean.
 
 ## Completed
 
@@ -188,3 +189,24 @@ history (snapshot revn 62).
 - 2026-12-28: default HTTP port changed from 3003 to 3004 (`PORT`,
   startup report, pinned fixture, README, `.vscode/mcp.json`, HTTP test
   harness); tests unchanged at 232 green, clippy clean.
+
+- 2026-12-29 (review round, commit 1c3bff3): container-type guard (`frame`,
+  `group`, `bool` need `recursive` even with an empty `shapes` list),
+  `descendant_ids` follows the `shapes` lists like Penpot's `get-children-ids`,
+  root frame refusal narrowed to the nil UUID and the page id, `deletedShapes`
+  = planned minus remaining, USAGE text repaired (`set-geometry` line),
+  negative tests assert `contract.invalid_arguments`, nested-subtree and
+  parentId-only fixtures, imports migrated to `objects.rs`.
+- 2026-12-29: `penpot_delete_shape` (sixth shape tool, 19 catalog entries): one
+  `del-obj` change, read-back verification; the page root frame and page id are
+  refused, a container needs `recursive: true` (Penpot's `delete-shape` removes
+  the whole subtree with the same change). `files::find_page`/
+  `descendant_ids`, `objects.rs` (RectBox + object builders moved out of
+  files.rs), spike `make-probe-frame` and `delete-shape` diagnostics.
+  Live on the scratch file: refusal without recursive, recursive delete of a
+  probe frame + child (deletedShapes 2, verified true, revn 93 → 94), leaf
+  delete (deletedShapes 1, verified true, revn 95 → 96). Tests: 241 green,
+  clippy clean. Review round: container-type guard (frame/group/bool need
+  recursive even with an empty shapes list), USAGE text repaired, negated tests
+  assert the contract code, nested-subtree and parentId-only fixtures, imports
+  migrated to objects.rs (re-export removed).

@@ -380,5 +380,32 @@
       ],
       "additionalProperties": false
     }
+  },
+  {
+    "name": "penpot_delete_shape",
+    "description": "Delete one shape by id (del-obj) and verify the removal by reading the file back. The page root frame cannot be deleted; a shape with children needs recursive: true, which deletes the whole subtree with the same single change.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "description": "Penpot file id."
+        },
+        "shapeId": {
+          "type": "string",
+          "description": "Shape to delete."
+        },
+        "pageId": {
+          "type": "string",
+          "description": "Optional: the page the shape must be on (consistency check)."
+        },
+        "recursive": {
+          "type": "boolean",
+          "description": "Optional: delete a container together with all its children (default false)."
+        }
+      },
+      "required": ["fileId", "shapeId"],
+      "additionalProperties": false
+    }
   }
 ]

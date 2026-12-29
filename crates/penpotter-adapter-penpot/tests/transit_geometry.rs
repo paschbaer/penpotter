@@ -5,7 +5,8 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
-use penpotter_adapter_penpot::files::{FileRevision, RectBox};
+use penpotter_adapter_penpot::files::FileRevision;
+use penpotter_adapter_penpot::objects::RectBox;
 use penpotter_adapter_penpot::geometry;
 use penpotter_adapter_penpot::transit;
 use penpotter_adapter_penpot::{BodyEncoding, PenpotConfig, PenpotRequest, PenpotResponse};

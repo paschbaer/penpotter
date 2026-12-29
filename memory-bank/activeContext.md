@@ -2,22 +2,23 @@
 
 ## Current Focus
 
-`feature/002-penpotter-change-protocol` — the Penpot change protocol: the spike
+`develop` — the Penpot change protocol: the spike
 proves design edits through `get-file` → `update-file` without a browser, a
-plugin or the Penpot MCP bridge; the server exposes five semantic shape tools on
-top of it (reads, rename, create rect, geometry); the file-history (snapshot)
+plugin or the Penpot MCP bridge; the server exposes six semantic shape tools on
+top of it (reads, rename, create rect, geometry, delete); the file-history (snapshot)
 RPCs are mapped so a saved version can be listed, previewed and restored.
 
 ## Current State
 
-- `develop` holds the merged P1/P2 work (`b368b69`); the feature branch carries
-  the spike commits (`ed6060f` … `4275094`, plus the geometry-over-Transit work).
+- `develop` holds the merged P1/P2, P3 and shape-tool work, including the sixth
+  shape tool `penpot_delete_shape` (`feature/005-delete-shape-tool` merged
+  fast-forward 2026-12-29, branch deleted).
 - `crates/penpotter-adapter-penpot/src/files.rs`: file model subset
   (`FileRevision`, `pages`, `select_shape`, `find_shape`, `list_shapes`,
   `find_shape_object`, `shape_keys_lines`, `root_frame_id`, `page_with_root`,
-  `geometry_line`) and the change builders (`mod_obj_set`, `add_obj`,
-  `del_obj`, `rect_object`/`RectBox`, `update_file_body`,
-  `new_uuid`/`new_session_id`).
+  `find_page`, `descendant_ids`, `geometry_line`) and the change builders
+  (`mod_obj_set`, `add_obj`, `del_obj`, `update_file_body`,
+  `new_uuid`/`new_session_id`); the `add-obj` object maps live in `objects.rs`.
 - `change.rs`: the two RPCs an edit needs (`get_file`, `update_file`,
   `update_file_transit`, `get_file_transit`, `send_raw`/`send`).
 - `transit.rs`: the minimal Transit-JSON encoder of the change protocol —
@@ -36,14 +37,18 @@ RPCs are mapped so a saved version can be listed, previewed and restored.
 - `args.rs`: shared argument validation (unknown keys rejected, `name` 1..=250)
   for both the RPC tools (`body.rs`) and the semantic tools.
 - `shapes.rs`: semantic shape tools — `penpot_list_shapes`, `penpot_get_shape`,
-  `penpot_rename_shape`, `penpot_create_rect`, `penpot_set_shape_geometry`;
-  `dispatcher.rs` routes them, `response::text_result` wraps a JSON payload.
+  `penpot_rename_shape`, `penpot_create_rect`, `penpot_set_shape_geometry`,
+  `penpot_delete_shape` (one `del-obj`, root frame refused, containers only
+  with `recursive: true`); `dispatcher.rs` routes them, `response::text_result`
+  wraps a JSON payload.
+- `objects.rs`: `RectBox`, `rect_object`, `frame_object` — the `add-obj` object
+  maps (re-exported through `files` so existing paths keep working).
 - `transport.rs` / `reqwest_transport.rs`: a request carries a body encoding
   (`application/json` or `application/transit+json`) and an `Accept` media type;
   the answer is requested as JSON.
-- Frozen catalog (`test-fixtures/tool-catalog.json`) lists 18 tools:
-  `penpotter_info`, 12 RPC tools, 5 shape tools.
-- Tests: 217 green, `clippy -D warnings` clean.
+- Frozen catalog (`test-fixtures/tool-catalog.json`) lists 19 tools:
+  `penpotter_info`, 12 RPC tools, 6 shape tools.
+- Tests: 241 green, `clippy -D warnings` clean.
 
 ## Live findings (design.penpot.app, 2026-12-28)
 

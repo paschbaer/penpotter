@@ -41,9 +41,10 @@ const USAGE: &str = "usage: penpotter-spike <command> [args]\n  \
      raw-shape <file-id> <shape-id>  the stored object of one shape (geometry diagnostics)\n  \
      rename-shape <file-id> <shape-id> <name>  penpot_rename_shape through the tool layer\n  \
      add-rect <file-id> <name> <x> <y> <width> <height>  penpot_create_rect through the tool layer\n  \
-     set-geometry <file-id> <shape-id> <key>=<value> ...  penpot_set_shape_geometry (x, y, width, height)\
-  \
-     set-attr <file-id> <shape-id> <attr>=<json> ...  one mod-obj with one set per argument";
+     set-geometry <file-id> <shape-id> <key>=<value> ...  penpot_set_shape_geometry (x, y, width, height)\n  \
+     set-attr <file-id> <shape-id> <attr>=<json> ...  one mod-obj with one set per argument\n  \
+     delete-shape <file-id> <shape-id> [recursive]  penpot_delete_shape through the tool layer\n  \
+     make-probe-frame <file-id>  add-obj a frame with one child rect (scratch file)";
 
 /// What the caller asked for.
 #[derive(Debug)]
@@ -103,6 +104,12 @@ enum Command {
         shape_id: String,
     },
     TransitTags(String),
+    DeleteShape {
+        file_id: String,
+        shape_id: String,
+        recursive: bool,
+    },
+    MakeProbeFrame(String),
     Rename { file_id: String, name: String },
 }
 
@@ -217,6 +224,25 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
             }
             Ok(Command::SetGeometry { file_id, shape_id, pairs })
         }
+        "delete-shape" => {
+            let usage = "delete-shape <file-id> <shape-id> [recursive]";
+            let file_id = need(&mut rest, usage)?;
+            let shape_id = need(&mut rest, usage)?;
+            let recursive = match rest.next() {
+                None => false,
+                Some(flag) if flag == "recursive" => true,
+                Some(other) => {
+                    return Err(format!(
+                        "argument {other} of `{usage}` is not `recursive`\n{USAGE}"
+                    ))
+                }
+            };
+            Ok(Command::DeleteShape { file_id, shape_id, recursive })
+        }
+        "make-probe-frame" => Ok(Command::MakeProbeFrame(need(
+            &mut rest,
+            "make-probe-frame <file-id>",
+        )?)),
         "rename" => {
             let file_id = need(&mut rest, "rename <file-id> <name>")?;
             let name = need(&mut rest, "rename <file-id> <name>")?;
@@ -341,6 +367,23 @@ fn main() -> ExitCode {
                 serde_json::Value::Object(tool_args),
             )
         }
+        Command::DeleteShape { file_id, shape_id, recursive } => {
+            let mut tool_args = serde_json::Map::new();
+            tool_args.insert("fileId".to_string(), json!(file_id));
+            tool_args.insert("shapeId".to_string(), json!(shape_id));
+            if *recursive {
+                tool_args.insert("recursive".to_string(), json!(true));
+            }
+            shapes_call(
+                &transport,
+                &config,
+                "penpot_delete_shape",
+                serde_json::Value::Object(tool_args),
+            )
+        }
+        Command::MakeProbeFrame(file_id) => {
+            spike::make_probe_frame(&transport, &config, file_id)
+        }
         Command::Rename { file_id, name } => {
             spike::run(&transport, &config, file_id, Some(name.as_str()))
         }
@@ -462,6 +505,18 @@ mod tests {
         assert!(matches!(
             parse(&["rename", "f-1", "Spike Rectangle"]),
             Ok(Command::Rename { file_id, name }) if file_id == "f-1" && name == "Spike Rectangle"
+        ));
+        assert!(matches!(
+            parse(&["delete-shape", "f-1", "s-1"]),
+            Ok(Command::DeleteShape { recursive: false, .. })
+        ));
+        assert!(matches!(
+            parse(&["delete-shape", "f-1", "s-1", "recursive"]),
+            Ok(Command::DeleteShape { recursive: true, .. })
+        ));
+        assert!(matches!(
+            parse(&["make-probe-frame", "f-1"]),
+            Ok(Command::MakeProbeFrame(id)) if id == "f-1"
         ));
     }
 

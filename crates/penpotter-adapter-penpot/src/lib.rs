@@ -26,6 +26,7 @@ pub mod dispatcher;
 pub mod files;
 pub mod geometry;
 pub mod history;
+pub mod objects;
 pub mod probes;
 pub mod reqwest_transport;
 pub mod response;

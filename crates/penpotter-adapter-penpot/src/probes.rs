@@ -14,6 +14,7 @@ use crate::change::{get_file, send_raw};
 use crate::config::PenpotConfig;
 use crate::files;
 use crate::geometry;
+use crate::objects;
 use crate::rpc::PenpotCommand;
 use crate::transport::{BodyEncoding, PenpotHttp, PenpotRequest};
 
@@ -100,7 +101,7 @@ pub fn transit_probe(
             false,
         ));
     };
-    let rect = files::RectBox {
+    let rect = objects::RectBox {
         x: current.x + 10.0,
         ..current
     };
@@ -195,7 +196,7 @@ pub fn reg_objects_probe(
             false,
         ));
     };
-    let rect = files::RectBox {
+    let rect = objects::RectBox {
         x: current.x + 10.0,
         ..current
     };

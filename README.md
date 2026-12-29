@@ -2,7 +2,7 @@
 
 penpotter is a Model Context Protocol (MCP) server that drives **Penpot** through
 its REST/RPC API alone — no browser, no Penpot plugin, no Penpot MCP bridge. It
-exposes 18 tools: the 12 main-API RPCs (teams, projects, files), five semantic
+exposes 19 tools: the 12 main-API RPCs (teams, projects, files), six semantic
 shape tools that read and edit designs through Penpot's change protocol
 (`get-file` → `update-file` → read-back) and the identity tool `penpotter_info`.
 
@@ -278,6 +278,7 @@ catalog file, an out-of-range `PORT` or a failing `bind`.
 | `penpot_rename_shape` | `get-file` → `update-file` (`mod-obj`) → `get-file` | `fileId`, `shapeId`, `name` (required) |
 | `penpot_create_rect` | `get-file` → `update-file` (`add-obj`) → `get-file` | `fileId`, `name`, `x`, `y`, `width`, `height` (required), `pageId`, `frameId` (optional) |
 | `penpot_set_shape_geometry` | `get-file` → `update-file` (`mod-obj`, Transit) → `get-file` | `fileId`, `shapeId` (required), `x`, `y`, `width`, `height` (at least one required, and a value must differ from the stored box) |
+| `penpot_delete_shape` | `get-file` → `update-file` (`del-obj`) → `get-file` | `fileId`, `shapeId` (required), `pageId` (optional consistency check), `recursive` (optional, default `false`) |
 
 Each RPC tool posts to `<base>/api/rpc/command/<rpc>` with a kebab-case JSON body
 (`team-id`, `file-id`, `project-id`, `search-term`, `is-shared`) and the
@@ -288,7 +289,7 @@ Each RPC tool posts to `<base>/api/rpc/command/<rpc>` with a kebab-case JSON bod
 `penpot_delete_*` tools mutate Penpot state; the remaining RPC tools are reads.
 A successful answer is returned verbatim as JSON text.
 
-The five shape tools are *composite*: they read the file (`get-file`), project a
+The six shape tools are *composite*: they read the file (`get-file`), project a
 bounded result and never return the raw file — a design file carries thousands
 of shapes. `penpot_list_shapes` answers
 `{fileId, revn, pages, totalShapes, matched, returned, truncated, shapes:[{id,type,name,pageId}]}`
@@ -314,11 +315,23 @@ leave `selrect` and `points` stale. The change therefore sets the box, the
 `mod-obj`; the answer reports `verified` from the read-back. Rotated shapes and
 containers (frames, groups) are rejected.
 
+Deleting (`penpot_delete_shape`) sends one `del-obj` change and verifies the
+removal by reading the file back: `{…, previousName, kind, deletedShapes,
+remaining, verified, revnBefore, revnAfter}`. Penpot's `delete-shape` removes
+the shape together with all its descendants and unlinks it from its parent, so
+a container goes with the same single change — but only when the caller passes
+`recursive: true`; without it a container (`frame`, `group`, `bool`) or any
+shape with descendants is refused with a message naming `recursive`. The
+descendants are the ids in the `shapes` lists of the page — the same walk
+Penpot's `delete-shape` does (`get-children-ids`); a child that only points at
+its parent by `parentId` is not part of it. The page's root frame (the
+nil-UUID frame, or the page id) can never be deleted.
+
 The frozen catalog lives in `test-fixtures/tool-catalog.json` and is the same
 file the server embeds at compile time (`registration::CATALOG_JSON`), so the
-served `tools/list` projection *is* the published fixture (18 tools). Tests
+served `tools/list` projection *is* the published fixture (19 tools). Tests
 assert that the served projection equals the fixture, that the catalog names
-equal `PenpotCommand::ALL` plus `penpotter_info` and the five shape tools, and
+equal `PenpotCommand::ALL` plus `penpotter_info` and the six shape tools, and
 that every advertised `inputSchema` matches what the argument mapper accepts
 (properties, required keys, `name` limits).
 
@@ -406,6 +419,8 @@ Subcommands are positional, so a sandbox network allowlist can cover `program` +
 | `add-rect <file-id> <name> <x> <y> <width> <height>` | `penpot_create_rect` through the tool layer |
 | `rename-shape <file-id> <shape-id> <name>` | `penpot_rename_shape` through the tool layer |
 | `set-geometry <file-id> <shape-id> <key>=<value> ...` | `penpot_set_shape_geometry` (`x`, `y`, `width`, `height`) |
+| `delete-shape <file-id> <shape-id> [recursive]` | `penpot_delete_shape` through the tool layer |
+| `make-probe-frame <file-id>` | add a probe frame with one child rect (scratch file only, fixture for a recursive delete) |
 | `raw-shape <file-id> <shape-id>` | the stored object of one shape |
 | `set-attr <file-id> <shape-id> <attr>=<json> ...` | one `mod-obj` with one `set` per argument (diagnostic, sends whatever it is given) |
 | `snapshots <file-id>` | saved versions (`get-file-snapshots`, read-only) |
