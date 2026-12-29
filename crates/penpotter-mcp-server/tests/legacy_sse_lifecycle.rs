@@ -17,7 +17,7 @@ async fn open_stream(app: Router) -> (StatusCode, Option<String>, Body) {
         .method("GET")
         .uri("/sse")
         .header("accept", "text/event-stream")
-        .header("host", "127.0.0.1:3003")
+        .header("host", "127.0.0.1:3004")
         .body(Body::empty())
         .unwrap();
     let resp = app.oneshot(req).await.expect("router answers");
@@ -163,7 +163,7 @@ async fn initialize_round_trip_delivers_the_response_on_the_stream() {
         .method("POST")
         .uri(format!("/messages?sessionId={id}"))
         .header("content-type", "application/json")
-        .header("host", "127.0.0.1:3003")
+        .header("host", "127.0.0.1:3004")
         .body(Body::from(init))
         .unwrap();
     let reply = app.oneshot(post).await.expect("router answers");
@@ -184,7 +184,7 @@ async fn initialize_round_trip_delivers_the_response_on_the_stream() {
         .method("POST")
         .uri(format!("/messages?sessionId={id}"))
         .header("content-type", "application/json")
-        .header("host", "127.0.0.1:3003")
+        .header("host", "127.0.0.1:3004")
         .body(Body::from(ping))
         .unwrap();
     let reply = app.oneshot(post).await.expect("router answers");

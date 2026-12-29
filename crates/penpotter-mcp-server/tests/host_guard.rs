@@ -21,11 +21,11 @@ fn local_host_headers_pass_the_default_guard() {
     let guard = HostGuard::default_guard();
     for host in [
         "localhost",
-        "localhost:3003",
+        "localhost:3004",
         "127.0.0.1",
-        "127.0.0.1:3003",
+        "127.0.0.1:3004",
         "[::1]",
-        "[::1]:3003",
+        "[::1]:3004",
     ] {
         assert!(
             guard.check(Some(host), None).is_ok(),
@@ -44,14 +44,14 @@ fn a_foreign_host_is_rejected() {
 #[test]
 fn a_request_without_origin_passes_but_a_foreign_origin_does_not() {
     let guard = HostGuard::default_guard();
-    assert!(guard.check(Some("127.0.0.1:3003"), None).is_ok());
+    assert!(guard.check(Some("127.0.0.1:3004"), None).is_ok());
     assert!(guard
-        .check(Some("127.0.0.1:3003"), Some("http://127.0.0.1:9999"))
+        .check(Some("127.0.0.1:3004"), Some("http://127.0.0.1:9999"))
         .is_ok());
     assert!(guard
-        .check(Some("127.0.0.1:3003"), Some("http://evil.example"))
+        .check(Some("127.0.0.1:3004"), Some("http://evil.example"))
         .is_err());
-    assert!(guard.check(Some("127.0.0.1:3003"), Some("null")).is_err());
+    assert!(guard.check(Some("127.0.0.1:3004"), Some("null")).is_err());
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn the_allowlist_can_be_configured_and_a_star_allows_any_host() {
 fn an_invalid_allowlist_entry_is_refused() {
     for raw in [
         "https://example.org",
-        "example.org:3003",
+        "example.org:3004",
         "[::1]:4401",
         "localhost/",
         "exa mple.org",
@@ -118,7 +118,7 @@ async fn the_router_answers_403_for_a_foreign_origin() {
         r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
     );
     req.headers_mut()
-        .insert("host", "127.0.0.1:3003".parse().expect("header value"));
+        .insert("host", "127.0.0.1:3004".parse().expect("header value"));
     req.headers_mut()
         .insert("origin", "http://evil.example".parse().expect("header value"));
 

@@ -54,7 +54,7 @@ impl StartupConfig {
     /// - `PENPOTTER_BIND_HOST`: default 127.0.0.1.
     /// - `PENPOTTER_ALLOW_NON_LOOPBACK`: operator opt-in (1/true) for a
     ///   non-loopback bind host; without it such a host is refused.
-    /// - `PORT`: default 3003 (unparsable/empty/0 -> 3003).
+    /// - `PORT`: default 3004 (unparsable/empty/0 -> 3004).
     /// - `PENPOTTER_WORKSPACE_ROOT`: env or cwd.
     /// - `PENPOTTER_AUTH_TOKEN`: any value enables bearer auth.
     /// - `PENPOTTER_SSE_*`: positive number wins, otherwise the default.
@@ -65,7 +65,7 @@ impl StartupConfig {
         if loopback_asserted {
             assert_loopback(&bind_host)?;
         }
-        let port = node_number_or(env_raw("PORT"), 3003.0);
+        let port = node_number_or(env_raw("PORT"), 3004.0);
         let port = u16::try_from(port as i64).map_err(|_| format!("PORT out of range: {port}"))?;
         let workspace_root = env_nonempty("PENPOTTER_WORKSPACE_ROOT")
             .map(PathBuf::from)

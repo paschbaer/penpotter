@@ -10,8 +10,8 @@ pub fn env_contract() -> Value {
     json!({
         "PORT": {
             "role": "http listen port",
-            "default": 3003,
-            "source": "startup.rs (PORT, unparsable/empty/0 -> 3003)",
+            "default": 3004,
+            "source": "startup.rs (PORT, unparsable/empty/0 -> 3004)",
         },
         "PENPOTTER_BIND_HOST": {
             "role": "bind host; non-loopback hosts require PENPOTTER_ALLOW_NON_LOOPBACK",

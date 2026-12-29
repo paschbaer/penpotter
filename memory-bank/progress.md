@@ -184,3 +184,7 @@ history (snapshot revn 62).
   `transit::string` removed and ids UUID-validated, geometry schema requires
   at least one geometry key. Removed a stale unused import and a dead test
   helper in `tests/change_protocol.rs`. Tests: 222 green, clippy clean.
+
+- 2026-12-28: default HTTP port changed from 3003 to 3004 (`PORT`,
+  startup report, pinned fixture, README, `.vscode/mcp.json`, HTTP test
+  harness); tests unchanged at 232 green, clippy clean.

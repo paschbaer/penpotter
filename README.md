@@ -19,7 +19,7 @@ cargo build --release -p penpotter-mcp-server
 # stdio: the transport MCP clients spawn
 PENPOTTER_PENPOT_TOKEN=<token> ./target/release/penpotter-mcp-server
 
-# or streamable HTTP on http://127.0.0.1:3003/mcp
+# or streamable HTTP on http://127.0.0.1:3004/mcp
 PENPOTTER_PENPOT_TOKEN=<token> ./target/release/penpotter-mcp-server --http
 ```
 
@@ -109,7 +109,7 @@ or zero numeric values fall back to their default.
 | `PENPOTTER_TRANSPORT` | `stdio` | `http` selects the streamable-HTTP transport (same as `--http` / `--transport http`) |
 | `PENPOTTER_BIND_HOST` | `127.0.0.1` | HTTP bind host; loopback only unless opted in |
 | `PENPOTTER_ALLOW_NON_LOOPBACK` | unset | operator opt-in (`1`/`true`/`yes`) for a non-loopback bind host (containers) |
-| `PORT` | `3003` | HTTP listen port |
+| `PORT` | `3004` | HTTP listen port |
 | `PENPOTTER_AUTH_TOKEN` | unset | when set, the HTTP endpoints require `Authorization: Bearer <token>` |
 | `PENPOTTER_ALLOWED_HOSTS` | `localhost, 127.0.0.1, [::1]` | comma-separated hostnames allowed in the `Host` and `Origin` headers (no scheme, no port; IPv6 in brackets); `*` allows any hostname |
 | `PENPOTTER_WORKSPACE_ROOT` | process cwd | workspace root shown in the ready line and the startup report |
@@ -178,7 +178,7 @@ PENPOTTER_TRANSPORT=http ./target/release/penpotter-mcp-server
 Once the listener is bound the server prints the ready line to **stderr**:
 
 ```text
-[penpotter] http ready on http://127.0.0.1:3003/mcp (workspace: /path/to/cwd)
+[penpotter] http ready on http://127.0.0.1:3004/mcp (workspace: /path/to/cwd)
 ```
 
 | Endpoint | Behaviour |
@@ -228,7 +228,7 @@ MCP client configuration for the HTTP transport:
   "mcpServers": {
     "penpotter": {
       "type": "http",
-      "url": "http://127.0.0.1:3003/mcp",
+      "url": "http://127.0.0.1:3004/mcp",
       "headers": {
         "Authorization": "Bearer <PENPOTTER_AUTH_TOKEN>"
       }

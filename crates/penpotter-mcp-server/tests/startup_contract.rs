@@ -23,7 +23,7 @@ fn config(transport: Transport) -> StartupConfig {
     StartupConfig {
         transport,
         bind_host: "127.0.0.1".to_string(),
-        port: 3003,
+        port: 3004,
         workspace_root: PathBuf::from(FIXTURE_WORKSPACE),
         auth_token: None,
         sse_keep_alive_ms: 15_000,
@@ -75,11 +75,11 @@ fn stdio_report_names_the_stdio_transport() {
 fn env_defaults_and_overrides_resolve_as_documented() {
     clear_env();
 
-    // Given no PENPOTTER_* variables: loopback default, stdio, port 3003.
+    // Given no PENPOTTER_* variables: loopback default, stdio, port 3004.
     let cfg = StartupConfig::from_env(Transport::Stdio).expect("defaults resolve");
     assert_eq!(cfg.bind_host, "127.0.0.1");
     assert!(cfg.loopback_asserted);
-    assert_eq!(cfg.port, 3003);
+    assert_eq!(cfg.port, 3004);
     assert_eq!(cfg.sse_keep_alive_ms, 15_000);
     assert_eq!(cfg.sse_max_sessions, 32);
     assert_eq!(cfg.sse_session_idle_ms, 900_000);

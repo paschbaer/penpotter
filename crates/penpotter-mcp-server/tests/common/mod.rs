@@ -44,7 +44,7 @@ pub fn app_with(auth_token: Option<&str>, sse_max_sessions: usize) -> Router {
         tools,
         auth_token: auth_token.map(|t| t.to_string()),
         sse_keep_alive_ms: 50,
-        port: 3003,
+        port: 3004,
         bind_host: "127.0.0.1".to_string(),
         guard: Arc::new(HostGuard::default_guard()),
     });
@@ -59,12 +59,12 @@ pub struct Reply {
 }
 
 /// Sends one request through the router and reads the whole body. A request
-/// without a `Host` header gets `127.0.0.1:3003`, so the Host/Origin guard
+/// without a `Host` header gets `127.0.0.1:3004`, so the Host/Origin guard
 /// accepts it; a test that wants another Host sets its own header.
 pub async fn send(app: Router, mut req: Request<Body>) -> Reply {
     if req.headers().get("host").is_none() {
         req.headers_mut()
-            .insert("host", "127.0.0.1:3003".parse().expect("host value"));
+            .insert("host", "127.0.0.1:3004".parse().expect("host value"));
     }
     let resp = app.oneshot(req).await.expect("router answers");
     let status = resp.status();
