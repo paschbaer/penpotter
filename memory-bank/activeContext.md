@@ -2,7 +2,7 @@
 
 ## Current Focus
 
-`feature/002-penpotter-change-protocol` — the Penpot change protocol: the spike
+`develop` — the Penpot change protocol: the spike
 proves design edits through `get-file` → `update-file` without a browser, a
 plugin or the Penpot MCP bridge; the server exposes six semantic shape tools on
 top of it (reads, rename, create rect, geometry, delete); the file-history (snapshot)
@@ -10,8 +10,9 @@ RPCs are mapped so a saved version can be listed, previewed and restored.
 
 ## Current State
 
-- `develop` holds the merged P1/P2 work (`b368b69`); the feature branch carries
-  the spike commits (`ed6060f` … `4275094`, plus the geometry-over-Transit work).
+- `develop` holds the merged P1/P2, P3 and shape-tool work, including the sixth
+  shape tool `penpot_delete_shape` (`feature/005-delete-shape-tool` merged
+  fast-forward 2026-12-29, branch deleted).
 - `crates/penpotter-adapter-penpot/src/files.rs`: file model subset
   (`FileRevision`, `pages`, `select_shape`, `find_shape`, `list_shapes`,
   `find_shape_object`, `shape_keys_lines`, `root_frame_id`, `page_with_root`,

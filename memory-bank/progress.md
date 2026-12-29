@@ -3,16 +3,17 @@
 ## Overall Status
 
 **Phase:** P3 change protocol — **merged into `develop`** (2026-12-28).
-`mod-obj` and `add-obj`/`del-obj` are proven live end to end, the five semantic
+`mod-obj` and `add-obj`/`del-obj` are proven live end to end, the six semantic
 shape tools (`penpot_list_shapes`, `penpot_get_shape`, `penpot_rename_shape`,
-`penpot_create_rect`, `penpot_set_shape_geometry`) are live verified on the
-scratch file, and the file-history RPCs restore a saved version (design file
-restored to snapshot revn 62). Geometry writes go over Transit-encoded
-`update-file` bodies with the short record tags `rect`/`point` (F-P6-1
-resolved). The five review follow-ups F-P7-1 … F-P7-5 were handled in a guidance
-workflow and merged into `develop` (fast-forward, branch deleted); the
+`penpot_create_rect`, `penpot_set_shape_geometry`, `penpot_delete_shape`) are
+live verified on the scratch file, and the file-history RPCs restore a saved
+version (design file restored to snapshot revn 62). Geometry writes go over
+Transit-encoded `update-file` bodies with the short record tags `rect`/`point`
+(F-P6-1 resolved). The five review follow-ups F-P7-1 … F-P7-5 were handled in a
+guidance workflow and merged into `develop` (fast-forward, branch deleted); the
 independent review's three MEDIUM findings were fixed in a follow-up commit;
-222 tests green, clippy clean.
+`penpot_delete_shape` (`feature/005-delete-shape-tool`) was merged into `develop`
+fast-forward on 2026-12-29 (branch deleted); 241 tests green, clippy clean.
 
 ## Completed
 
