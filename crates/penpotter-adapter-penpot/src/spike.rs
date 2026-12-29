@@ -18,6 +18,7 @@ use penpotter_core::PenpotterError;
 use crate::change::{get_file, update_file};
 use crate::config::PenpotConfig;
 use crate::files::{self, FileRevision, ShapeRef};
+use crate::objects;
 use crate::transport::PenpotHttp;
 
 /// Runs the spike: read the file, optionally rename one shape, read back.
@@ -162,7 +163,7 @@ fn judge(
 
 /// Name and box of the rectangle `create_rect` adds.
 const RECT_NAME: &str = "penpotter rect";
-const RECT_BOX: files::RectBox = files::RectBox {
+const RECT_BOX: objects::RectBox = objects::RectBox {
     x: 0.0,
     y: 0.0,
     width: 120.0,
@@ -185,7 +186,7 @@ pub fn create_rect(
         return Ok(format!("file {file_id} has no page to add a shape to"));
     };
     let shape_id = files::new_uuid()?;
-    let obj = files::rect_object(&shape_id, &page_id, &frame_id, RECT_NAME, RECT_BOX);
+    let obj = objects::rect_object(&shape_id, &page_id, &frame_id, RECT_NAME, RECT_BOX);
     let change = files::add_obj(&shape_id, &page_id, &frame_id, obj);
     lines.push(format!(
         "add-obj on file {} revn={} vern={} page={page_id} frame={frame_id} obj={shape_id}",
@@ -270,13 +271,13 @@ pub fn make_probe_frame(
     };
     let frame_id = files::new_uuid()?;
     let child_id = files::new_uuid()?;
-    let box_ = files::RectBox {
+    let box_ = objects::RectBox {
         x: 40.0,
         y: 260.0,
         width: 160.0,
         height: 120.0,
     };
-    let frame = files::frame_object(
+    let frame = objects::frame_object(
         &frame_id,
         &page_id,
         &root,
@@ -284,7 +285,7 @@ pub fn make_probe_frame(
         box_,
         &[child_id.as_str()],
     );
-    let child = files::rect_object(
+    let child = objects::rect_object(
         &child_id,
         &page_id,
         &frame_id,

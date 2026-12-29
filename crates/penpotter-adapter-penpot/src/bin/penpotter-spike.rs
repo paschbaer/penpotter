@@ -41,12 +41,9 @@ const USAGE: &str = "usage: penpotter-spike <command> [args]\n  \
      raw-shape <file-id> <shape-id>  the stored object of one shape (geometry diagnostics)\n  \
      rename-shape <file-id> <shape-id> <name>  penpot_rename_shape through the tool layer\n  \
      add-rect <file-id> <name> <x> <y> <width> <height>  penpot_create_rect through the tool layer\n  \
-     set-geometry <file-id> <shape-id> <key>=<value> ...  penpot_set_shape_geometry (x, y, width, height)\
-  \
-     set-attr <file-id> <shape-id> <attr>=<json> ...  one mod-obj with one set per argument\\
-  \\
-     delete-shape <file-id> <shape-id> [recursive]  penpot_delete_shape through the tool layer\\
-  \\
+     set-geometry <file-id> <shape-id> <key>=<value> ...  penpot_set_shape_geometry (x, y, width, height)\n  \
+     set-attr <file-id> <shape-id> <attr>=<json> ...  one mod-obj with one set per argument\n  \
+     delete-shape <file-id> <shape-id> [recursive]  penpot_delete_shape through the tool layer\n  \
      make-probe-frame <file-id>  add-obj a frame with one child rect (scratch file)";
 
 /// What the caller asked for.

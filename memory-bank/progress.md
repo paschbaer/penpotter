@@ -197,5 +197,8 @@ history (snapshot revn 62).
   files.rs), spike `make-probe-frame` and `delete-shape` diagnostics.
   Live on the scratch file: refusal without recursive, recursive delete of a
   probe frame + child (deletedShapes 2, verified true, revn 93 → 94), leaf
-  delete (deletedShapes 1, verified true, revn 95 → 96). Tests: 238 green,
-  clippy clean.
+  delete (deletedShapes 1, verified true, revn 95 → 96). Tests: 241 green,
+  clippy clean. Review round: container-type guard (frame/group/bool need
+  recursive even with an empty shapes list), USAGE text repaired, negated tests
+  assert the contract code, nested-subtree and parentId-only fixtures, imports
+  migrated to objects.rs (re-export removed).

@@ -320,9 +320,12 @@ removal by reading the file back: `{…, previousName, kind, deletedShapes,
 remaining, verified, revnBefore, revnAfter}`. Penpot's `delete-shape` removes
 the shape together with all its descendants and unlinks it from its parent, so
 a container goes with the same single change — but only when the caller passes
-`recursive: true`; without it a shape that has children is refused with a
-message naming `recursive`. The page's root frame (the nil-UUID frame, or the
-page id) can never be deleted.
+`recursive: true`; without it a container (`frame`, `group`, `bool`) or any
+shape with descendants is refused with a message naming `recursive`. The
+descendants are the ids in the `shapes` lists of the page — the same walk
+Penpot's `delete-shape` does (`get-children-ids`); a child that only points at
+its parent by `parentId` is not part of it. The page's root frame (the
+nil-UUID frame, or the page id) can never be deleted.
 
 The frozen catalog lives in `test-fixtures/tool-catalog.json` and is the same
 file the server embeds at compile time (`registration::CATALOG_JSON`), so the

@@ -12,7 +12,8 @@ use serde_json::{json, Value};
 use crate::args::Args;
 use crate::change;
 use crate::config::PenpotConfig;
-use crate::files::{self, RectBox, ShapeRef};
+use crate::files::{self, ShapeRef};
+use crate::objects::{rect_object, RectBox};
 use crate::geometry;
 use crate::transport::PenpotHttp;
 
@@ -266,7 +267,7 @@ fn create_rect(
     };
 
     let shape_id = files::new_uuid()?;
-    let obj = files::rect_object(&shape_id, &page_id, &frame_id, &name, rect);
+    let obj = rect_object(&shape_id, &page_id, &frame_id, &name, rect);
     let add = files::add_obj(&shape_id, &page_id, &frame_id, obj);
     let session_id = files::new_session_id()?;
     change::update_file(http, config, &file_id, &session_id, &revision, &[add])?;
@@ -394,16 +395,17 @@ fn delete_shape(
             shape.page_id, revision.id
         )));
     };
-    if shape_id == shape.page_id || shape_id == files::root_frame_id(&shape.page_id, page) {
+    if shape_id == shape.page_id || shape_id == files::NIL_FRAME_ID {
         return Err(args.invalid(&format!(
             "shape {shape_id} is the root frame of page {} and cannot be deleted",
             shape.page_id
         )));
     }
     let descendants = files::descendant_ids(page, &shape_id);
-    if !descendants.is_empty() && !recursive {
+    if (!descendants.is_empty() || is_container_kind(&shape.kind)) && !recursive {
         return Err(args.invalid(&format!(
-            "shape {shape_id} has {} children; pass recursive: true to delete the subtree",
+            "shape {shape_id} is a {} with {} descendants; pass recursive: true to delete it",
+            shape.kind,
             descendants.len()
         )));
     }
@@ -429,12 +431,19 @@ fn delete_shape(
         "pageId": shape.page_id,
         "previousName": shape.name,
         "kind": shape.kind,
-        "deletedShapes": 1 + descendants.len(),
+        "deletedShapes": (1 + descendants.len()) - remaining,
         "remaining": remaining,
         "verified": remaining == 0,
         "revnBefore": revision.revn,
         "revnAfter": after_revision.revn,
     }))
+}
+
+/// Shape kinds that hold children in Penpot (`container?`): a container is
+/// deleted only with the explicit `recursive` opt-in, even when its `shapes`
+/// list is empty.
+fn is_container_kind(kind: &str) -> bool {
+    matches!(kind, "frame" | "group" | "bool")
 }
 
 /// The invalid-arguments error of a shape id that the file does not contain.

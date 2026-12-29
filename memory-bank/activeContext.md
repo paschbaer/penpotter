@@ -4,8 +4,8 @@
 
 `feature/002-penpotter-change-protocol` — the Penpot change protocol: the spike
 proves design edits through `get-file` → `update-file` without a browser, a
-plugin or the Penpot MCP bridge; the server exposes five semantic shape tools on
-top of it (reads, rename, create rect, geometry); the file-history (snapshot)
+plugin or the Penpot MCP bridge; the server exposes six semantic shape tools on
+top of it (reads, rename, create rect, geometry, delete); the file-history (snapshot)
 RPCs are mapped so a saved version can be listed, previewed and restored.
 
 ## Current State
@@ -15,9 +15,9 @@ RPCs are mapped so a saved version can be listed, previewed and restored.
 - `crates/penpotter-adapter-penpot/src/files.rs`: file model subset
   (`FileRevision`, `pages`, `select_shape`, `find_shape`, `list_shapes`,
   `find_shape_object`, `shape_keys_lines`, `root_frame_id`, `page_with_root`,
-  `geometry_line`) and the change builders (`mod_obj_set`, `add_obj`,
-  `del_obj`, `rect_object`/`RectBox`, `update_file_body`,
-  `new_uuid`/`new_session_id`).
+  `find_page`, `descendant_ids`, `geometry_line`) and the change builders
+  (`mod_obj_set`, `add_obj`, `del_obj`, `update_file_body`,
+  `new_uuid`/`new_session_id`); the `add-obj` object maps live in `objects.rs`.
 - `change.rs`: the two RPCs an edit needs (`get_file`, `update_file`,
   `update_file_transit`, `get_file_transit`, `send_raw`/`send`).
 - `transit.rs`: the minimal Transit-JSON encoder of the change protocol —
@@ -46,8 +46,8 @@ RPCs are mapped so a saved version can be listed, previewed and restored.
   (`application/json` or `application/transit+json`) and an `Accept` media type;
   the answer is requested as JSON.
 - Frozen catalog (`test-fixtures/tool-catalog.json`) lists 19 tools:
-  `penpotter_info`, 12 RPC tools, 5 shape tools.
-- Tests: 217 green, `clippy -D warnings` clean.
+  `penpotter_info`, 12 RPC tools, 6 shape tools.
+- Tests: 241 green, `clippy -D warnings` clean.
 
 ## Live findings (design.penpot.app, 2026-12-28)
 

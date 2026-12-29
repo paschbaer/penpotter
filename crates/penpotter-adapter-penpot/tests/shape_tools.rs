@@ -1,5 +1,5 @@
 //! Semantic shape tool scenarios: catalog drift, compact projections and the
-//! read → change → read-back flows of the four `penpot_*` shape tools over a
+//! read → change → read-back flows of the six `penpot_*` shape tools over a
 //! fake transport.
 
 mod support;
@@ -671,7 +671,8 @@ fn delete_shape_refuses_a_container_unless_recursive_is_set() {
     );
     assert!(support::is_error(&refused), "{}", support::text_of(&refused));
     let text = support::text_of(&refused);
-    assert!(text.contains("2 children"), "{text}");
+    assert!(text.contains("contract.invalid_arguments"), "{text}");
+    assert!(text.contains("2 descendants"), "{text}");
     assert!(text.contains("recursive"), "the message must name recursive: {text}");
     let calls = http.calls();
     assert_eq!(calls.len(), 1, "only the file read may reach the transport");
@@ -713,6 +714,7 @@ fn delete_shape_refuses_the_root_frame_and_the_page_id() {
         );
         assert!(support::is_error(&result), "{shape_id}");
         let text = support::text_of(&result);
+        assert!(text.contains("contract.invalid_arguments"), "{shape_id}: {text}");
         assert!(text.contains("root frame"), "{shape_id}: {text}");
     }
     let calls = http.calls();
@@ -730,6 +732,7 @@ fn delete_shape_rejects_an_unknown_shape_and_a_wrong_page() {
         None,
     );
     assert!(support::is_error(&missing));
+    assert!(support::text_of(&missing).contains("contract.invalid_arguments"));
     assert!(support::text_of(&missing).contains("is not in file"));
 
     let wrong_page = support::dispatcher(Arc::clone(&http)).call(
@@ -739,6 +742,7 @@ fn delete_shape_rejects_an_unknown_shape_and_a_wrong_page() {
         None,
     );
     assert!(support::is_error(&wrong_page));
+    assert!(support::text_of(&wrong_page).contains("contract.invalid_arguments"));
     assert!(
         support::text_of(&wrong_page).contains("is not on page"),
         "{}",
@@ -764,4 +768,168 @@ fn the_delete_shape_schema_declares_the_recursive_flag() {
         description.contains("recursive"),
         "description must name recursive: {description}"
     );
+}
+
+
+/// The page plus a childless frame (an empty `shapes` list).
+fn empty_frame_objects() -> Value {
+    let mut objects = page_objects();
+    let map = objects.as_object_mut().expect("objects map");
+    map.get_mut(ROOT_ID).expect("root frame")["shapes"] = json!([FRAME_ID]);
+    map.insert(
+        FRAME_ID.to_string(),
+        json!({
+            "id": FRAME_ID, "type": "frame", "name": "Empty",
+            "parentId": ROOT_ID, "frameId": ROOT_ID,
+            "x": 0, "y": 0, "width": 10, "height": 10, "rotation": 0,
+            "shapes": []
+        }),
+    );
+    objects
+}
+
+/// The page plus a nested subtree: frame -> group -> two rects.
+fn nested_objects() -> Value {
+    let mut objects = page_objects();
+    let map = objects.as_object_mut().expect("objects map");
+    map.get_mut(ROOT_ID).expect("root frame")["shapes"] = json!([FRAME_ID]);
+    map.insert(
+        FRAME_ID.to_string(),
+        json!({
+            "id": FRAME_ID, "type": "frame", "name": "Outer",
+            "parentId": ROOT_ID, "frameId": ROOT_ID,
+            "x": 0, "y": 0, "width": 100, "height": 100, "rotation": 0,
+            "shapes": [CHILD_A]
+        }),
+    );
+    map.insert(
+        CHILD_A.to_string(),
+        json!({
+            "id": CHILD_A, "type": "group", "name": "Inner",
+            "parentId": FRAME_ID, "frameId": FRAME_ID,
+            "x": 0, "y": 0, "width": 50, "height": 50, "rotation": 0,
+            "shapes": [CHILD_B, RECT_ID]
+        }),
+    );
+    for (id, name) in [(CHILD_B, "Leaf B"), (RECT_ID, "Leaf C")] {
+        map.insert(
+            id.to_string(),
+            json!({
+                "id": id, "type": "rect", "name": name,
+                "parentId": CHILD_A, "frameId": FRAME_ID,
+                "x": 1, "y": 2, "width": 3, "height": 4, "rotation": 0
+            }),
+        );
+    }
+    objects
+}
+
+/// A frame without a `shapes` list whose child names it as `parentId` only.
+fn parent_only_objects() -> Value {
+    let mut objects = page_objects();
+    let map = objects.as_object_mut().expect("objects map");
+    map.get_mut(ROOT_ID).expect("root frame")["shapes"] = json!([FRAME_ID]);
+    map.insert(
+        FRAME_ID.to_string(),
+        json!({
+            "id": FRAME_ID, "type": "frame", "name": "No list",
+            "parentId": ROOT_ID, "frameId": ROOT_ID,
+            "x": 0, "y": 0, "width": 10, "height": 10, "rotation": 0
+        }),
+    );
+    map.insert(
+        CHILD_A.to_string(),
+        json!({
+            "id": CHILD_A, "type": "rect", "name": "Points only",
+            "parentId": FRAME_ID, "frameId": FRAME_ID,
+            "x": 1, "y": 2, "width": 3, "height": 4, "rotation": 0
+        }),
+    );
+    objects
+}
+
+#[test]
+fn delete_shape_requires_recursive_for_an_empty_container() {
+    let http = deleting_transport(empty_frame_objects());
+    let refused = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_delete_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": FRAME_ID }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&refused), "{}", support::text_of(&refused));
+    let text = support::text_of(&refused);
+    assert!(text.contains("is a frame with 0 descendants"), "{text}");
+    assert!(text.contains("recursive"), "{text}");
+
+    let deleted = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_delete_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": FRAME_ID, "recursive": true }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&deleted), "{}", support::text_of(&deleted));
+    let payload = payload(&deleted);
+    assert_eq!(payload["verified"], json!(true));
+    assert_eq!(payload["deletedShapes"], json!(1));
+}
+
+#[test]
+fn delete_shape_refuses_a_container_whose_child_only_points_at_it() {
+    let http = deleting_transport(parent_only_objects());
+    let refused = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_delete_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": FRAME_ID }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&refused), "{}", support::text_of(&refused));
+    assert!(support::text_of(&refused).contains("is a frame with 0 descendants"));
+
+    // Penpot's delete-shape walks the `shapes` lists, so the frame goes alone.
+    let deleted = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_delete_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": FRAME_ID, "recursive": true }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&deleted), "{}", support::text_of(&deleted));
+    let payload = payload(&deleted);
+    assert_eq!(payload["deletedShapes"], json!(1));
+    assert_eq!(payload["verified"], json!(true));
+    let child = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_get_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": CHILD_A }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&child), "the child stays: {}", support::text_of(&child));
+}
+
+#[test]
+fn delete_shape_recursive_counts_a_nested_subtree() {
+    let http = deleting_transport(nested_objects());
+    let refused = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_delete_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": FRAME_ID }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&refused), "{}", support::text_of(&refused));
+    assert!(
+        support::text_of(&refused).contains("3 descendants"),
+        "{}",
+        support::text_of(&refused)
+    );
+
+    let deleted = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_delete_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": FRAME_ID, "recursive": true }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&deleted), "{}", support::text_of(&deleted));
+    let payload = payload(&deleted);
+    assert_eq!(payload["deletedShapes"], json!(4), "frame, group and two rects");
+    assert_eq!(payload["verified"], json!(true));
 }

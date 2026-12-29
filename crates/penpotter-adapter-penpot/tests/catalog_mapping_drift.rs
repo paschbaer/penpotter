@@ -89,8 +89,10 @@ fn transport() -> Arc<RecordingHttp> {
 }
 
 /// A schema-conformant value for one declared property. `*Id` properties get
-/// [`SAMPLE_ID`]: the catalog declares them as plain strings, but the change
-/// protocol requires UUIDs.
+/// [`SAMPLE_ID`] (and `shapeId` gets [`SAMPLE_SHAPE_ID`]): the catalog declares
+/// them as plain strings, the change protocol requires UUIDs, and the page id
+/// must not double as the shape id (it is the root frame, which cannot be
+/// deleted).
 fn sample(name: &str, property: &Value) -> Value {
     if name == "shapeId" {
         return json!(SAMPLE_SHAPE_ID);

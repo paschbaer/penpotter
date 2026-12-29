@@ -6,9 +6,8 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
-use penpotter_adapter_penpot::files::{
-    del_obj, first_page_with_root, rect_object, root_frame_id, RectBox,
-};
+use penpotter_adapter_penpot::files::{del_obj, first_page_with_root, root_frame_id};
+use penpotter_adapter_penpot::objects::{rect_object, RectBox};
 use penpotter_adapter_penpot::{spike, PenpotConfig, PenpotRequest, PenpotResponse};
 use serde_json::{json, Value};
 

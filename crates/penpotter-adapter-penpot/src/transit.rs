@@ -20,7 +20,7 @@
 
 use serde_json::{json, Value};
 
-use crate::files::RectBox;
+use crate::objects::RectBox;
 
 /// Transit tag of Penpot's `Rect` record (`app.common.geom.rect`).
 pub const RECT_TAG: &str = "rect";

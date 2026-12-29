@@ -210,7 +210,9 @@ pub fn find_page<'a>(file: &'a Value, page_id: &str) -> Result<Option<&'a Value>
 
 /// Ids of every descendant of one shape on a page, breadth-first in the order
 /// of each `shapes` child list, without duplicates. The shape itself is not
-/// included.
+/// included. The traversal follows the `shapes` arrays only — the same walk
+/// Penpot's `delete-shape` does (`get-children-ids`); a child that points at
+/// its parent by `parentId` alone is not part of it.
 pub fn descendant_ids(page: &Value, shape_id: &str) -> Vec<String> {
     let entries = object_entries(page);
     let mut out: Vec<String> = Vec::new();
@@ -219,23 +221,23 @@ pub fn descendant_ids(page: &Value, shape_id: &str) -> Vec<String> {
     while index < queue.len() {
         let current = queue[index].clone();
         index += 1;
-        let Some(shape) = entries
+        let children: Vec<String> = entries
             .iter()
             .find(|(id, _)| *id == current)
-            .map(|(_, shape)| *shape)
-        else {
-            continue;
-        };
-        let Some(children) = shape.get("shapes").and_then(Value::as_array) else {
-            continue;
-        };
-        for child in children {
-            let Some(id) = child.as_str() else { continue };
-            if id == shape_id || out.iter().any(|known| known == id) {
+            .and_then(|(_, shape)| shape.get("shapes"))
+            .and_then(Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(|child| child.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for id in children {
+            if id == shape_id || out.contains(&id) {
                 continue;
             }
-            out.push(id.to_string());
-            queue.push(id.to_string());
+            out.push(id.clone());
+            queue.push(id);
         }
     }
     out
@@ -303,11 +305,13 @@ pub fn del_obj(page_id: &str, shape_id: &str) -> Value {
     })
 }
 
+/// The id Penpot stores the root frame of every page under.
+pub const NIL_FRAME_ID: &str = "00000000-0000-0000-0000-000000000000";
+
 /// The root frame of a page: Penpot stores it under the nil UUID and it lists
 /// the page's top-level objects in `shapes`. Falls back to the page id and
 /// then to the first frame of the page, so an unusual answer still resolves.
 pub fn root_frame_id(page_id: &str, page: &Value) -> String {
-    const NIL_ID: &str = "00000000-0000-0000-0000-000000000000";
     let entries = object_entries(page);
     let frame = |wanted: &str| {
         entries
@@ -317,7 +321,7 @@ pub fn root_frame_id(page_id: &str, page: &Value) -> String {
             })
             .map(|(id, _)| id.clone())
     };
-    if let Some(id) = frame(NIL_ID) {
+    if let Some(id) = frame(NIL_FRAME_ID) {
         return id;
     }
     if let Some(id) = frame(page_id) {
@@ -353,7 +357,6 @@ pub fn first_page_with_root(file: &Value) -> Result<Option<(String, String)>, Pe
     page_with_root(file, None)
 }
 
-pub use crate::objects::{frame_object, rect_object, RectBox};
 
 /// The full object map of one shape (not just its reference), for verifying a
 /// change by reading the file back.
