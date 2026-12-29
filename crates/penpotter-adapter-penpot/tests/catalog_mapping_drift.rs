@@ -44,10 +44,14 @@ fn penpot_entries() -> Vec<Value> {
 /// into Transit `~u` codes and rejects anything else.
 const SAMPLE_ID: &str = "11111111-1111-4111-8111-111111111111";
 
-/// A readable `get-file` answer whose page and shape id equal [`SAMPLE_ID`], so
-/// the shape tools can run on their sampled arguments. The one object is a
-/// childless, unrotated frame whose box differs from the sampled numbers,
-/// which lets `penpot_create_rect` and `penpot_set_shape_geometry` accept it.
+/// The shape id sample: a childless rect inside the page root frame, so a
+/// deleting tool may address it (the page id itself is refused as root frame).
+const SAMPLE_SHAPE_ID: &str = "22222222-2222-4222-8222-222222222222";
+
+/// A readable `get-file` answer whose page id, root frame id and shape id are
+/// the samples, so the shape tools can run on their sampled arguments. The
+/// leaf rect is unrotated and its box differs from the sampled numbers, which
+/// lets `penpot_create_rect` and `penpot_set_shape_geometry` accept it.
 fn fake_file() -> Value {
     json!({
         "id": SAMPLE_ID,
@@ -56,6 +60,13 @@ fn fake_file() -> Value {
         "data": { "pagesIndex": { SAMPLE_ID: { "name": "Page 1", "objects": {
             SAMPLE_ID: {
                 "id": SAMPLE_ID, "type": "frame", "name": "Frame",
+                "x": 10, "y": 10, "width": 10, "height": 10, "rotation": 0,
+                "shapes": [SAMPLE_SHAPE_ID],
+                "selrect": { "x": 10, "y": 10, "width": 10, "height": 10,
+                             "x1": 10, "y1": 10, "x2": 20, "y2": 20 }
+            },
+            SAMPLE_SHAPE_ID: {
+                "id": SAMPLE_SHAPE_ID, "type": "rect", "name": "Leaf",
                 "x": 10, "y": 10, "width": 10, "height": 10, "rotation": 0,
                 "selrect": { "x": 10, "y": 10, "width": 10, "height": 10,
                              "x1": 10, "y1": 10, "x2": 20, "y2": 20 }
@@ -81,6 +92,9 @@ fn transport() -> Arc<RecordingHttp> {
 /// [`SAMPLE_ID`]: the catalog declares them as plain strings, but the change
 /// protocol requires UUIDs.
 fn sample(name: &str, property: &Value) -> Value {
+    if name == "shapeId" {
+        return json!(SAMPLE_SHAPE_ID);
+    }
     if name.ends_with("Id") {
         return json!(SAMPLE_ID);
     }

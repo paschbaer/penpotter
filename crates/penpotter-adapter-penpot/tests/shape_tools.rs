@@ -459,7 +459,7 @@ fn an_unreadable_file_answer_is_a_protocol_error() {
     let http = Arc::new(RecordingHttp::ok(
         json!({ "id": FILE_ID, "revn": 12, "vern": 3 }),
     ));
-    let calls: [(&str, Value); 4] = [
+    let calls: [(&str, Value); 5] = [
         (
             "penpot_get_shape",
             json!({ "fileId": FILE_ID, "shapeId": RECT_ID }),
@@ -478,6 +478,10 @@ fn an_unreadable_file_answer_is_a_protocol_error() {
                 "fileId": FILE_ID, "name": "New rect",
                 "x": 1.0, "y": 2.0, "width": 3.0, "height": 4.0
             }),
+        ),
+        (
+            "penpot_delete_shape",
+            json!({ "fileId": FILE_ID, "shapeId": RECT_ID }),
         ),
     ];
     for (tool, args) in calls {
@@ -553,4 +557,211 @@ fn create_rect_accepts_a_frame_of_the_requested_page() {
     assert_eq!(payload["pageId"], json!(PAGE_ID));
     assert_eq!(payload["frameId"], json!(ROOT_ID));
     assert_eq!(http.calls().len(), 3, "read -> add-obj -> read");
+}
+
+
+const FRAME_ID: &str = "77777777-7777-4777-8777-777777777777";
+const CHILD_A: &str = "88888888-8888-4888-8888-888888888888";
+const CHILD_B: &str = "99999999-9999-4999-8999-999999999999";
+
+/// The page plus a frame with two child rects: a container subtree.
+fn container_objects() -> Value {
+    let mut objects = page_objects();
+    let map = objects.as_object_mut().expect("objects map");
+    map.get_mut(ROOT_ID).expect("root frame")["shapes"] = json!([FRAME_ID, RECT_ID, TEXT_ID]);
+    map.insert(
+        FRAME_ID.to_string(),
+        json!({
+            "id": FRAME_ID, "type": "frame", "name": "Grouped",
+            "parentId": ROOT_ID, "frameId": ROOT_ID,
+            "x": 0, "y": 0, "width": 100, "height": 100, "rotation": 0,
+            "shapes": [CHILD_A, CHILD_B]
+        }),
+    );
+    for (id, name) in [(CHILD_A, "Child A"), (CHILD_B, "Child B")] {
+        map.insert(
+            id.to_string(),
+            json!({
+                "id": id, "type": "rect", "name": name,
+                "parentId": FRAME_ID, "frameId": FRAME_ID,
+                "x": 1, "y": 2, "width": 3, "height": 4, "rotation": 0
+            }),
+        );
+    }
+    objects
+}
+
+/// A fake file whose objects change on `update-file`: a `del-obj` change
+/// removes the shape and its subtree, like Penpot's `delete-shape`.
+fn deleting_transport(objects: Value) -> Arc<RecordingHttp> {
+    let state = Arc::new(Mutex::new((12u64, objects)));
+    let responder_state = Arc::clone(&state);
+    Arc::new(RecordingHttp::new(move |request: &PenpotRequest| {
+        let mut state = responder_state.lock().expect("state");
+        if request.url.ends_with("/get-file") {
+            let body = file(state.0, state.1.clone());
+            return Ok(PenpotResponse { status: 200, body });
+        }
+        for change in request.body["changes"].as_array().cloned().unwrap_or_default() {
+            if change["type"] != json!("del-obj") {
+                continue;
+            }
+            let id = change["id"].as_str().unwrap_or_default().to_string();
+            let map = state.1.as_object_mut().expect("objects map");
+            let mut doomed = vec![id];
+            let mut index = 0;
+            while index < doomed.len() {
+                let current = doomed[index].clone();
+                index += 1;
+                if let Some(kids) = map.get(&current).and_then(|shape| shape["shapes"].as_array()) {
+                    doomed.extend(kids.iter().filter_map(|kid| kid.as_str().map(str::to_string)));
+                }
+            }
+            for id in &doomed {
+                map.remove(id);
+            }
+            for shape in map.values_mut() {
+                if let Some(list) = shape["shapes"].as_array_mut() {
+                    list.retain(|kid| {
+                        kid.as_str().map(|k| !doomed.iter().any(|d| d == k)).unwrap_or(true)
+                    });
+                }
+            }
+        }
+        state.0 += 1;
+        Ok(PenpotResponse { status: 200, body: json!({ "revn": state.0 }) })
+    }))
+}
+
+#[test]
+fn delete_shape_removes_a_leaf_and_verifies_it() {
+    let http = deleting_transport(page_objects());
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_delete_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": RECT_ID }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["verified"], json!(true));
+    assert_eq!(payload["deletedShapes"], json!(1));
+    assert_eq!(payload["previousName"], json!("Rectangle"));
+    assert_eq!(payload["kind"], json!("rect"));
+    assert_eq!(payload["pageId"], json!(PAGE_ID));
+    assert_eq!(payload["revnBefore"], json!(12));
+    assert_eq!(payload["revnAfter"], json!(13));
+
+    let calls = http.calls();
+    assert_eq!(calls.len(), 3, "read -> del-obj -> read");
+    let change = &calls[1].body["changes"][0];
+    assert_eq!(change["type"], json!("del-obj"));
+    assert_eq!(change["id"], json!(RECT_ID));
+    assert_eq!(change["page-id"], json!(PAGE_ID));
+}
+
+#[test]
+fn delete_shape_refuses_a_container_unless_recursive_is_set() {
+    let http = deleting_transport(container_objects());
+    let refused = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_delete_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": FRAME_ID }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&refused), "{}", support::text_of(&refused));
+    let text = support::text_of(&refused);
+    assert!(text.contains("2 children"), "{text}");
+    assert!(text.contains("recursive"), "the message must name recursive: {text}");
+    let calls = http.calls();
+    assert_eq!(calls.len(), 1, "only the file read may reach the transport");
+    assert!(calls.iter().all(|call| call.url.ends_with("/get-file")));
+}
+
+#[test]
+fn delete_shape_recursive_sends_one_change_and_verifies_the_subtree() {
+    let http = deleting_transport(container_objects());
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_delete_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": FRAME_ID, "recursive": true }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["verified"], json!(true));
+    assert_eq!(payload["deletedShapes"], json!(3), "frame and two children");
+    assert_eq!(payload["kind"], json!("frame"));
+    let calls = http.calls();
+    assert_eq!(calls.len(), 3, "read -> one del-obj -> read");
+    assert_eq!(
+        calls[1].body["changes"].as_array().map(Vec::len),
+        Some(1),
+        "a container delete is one change, not one per child"
+    );
+}
+
+#[test]
+fn delete_shape_refuses_the_root_frame_and_the_page_id() {
+    let http = deleting_transport(page_objects());
+    for shape_id in [ROOT_ID, PAGE_ID] {
+        let result = support::dispatcher(Arc::clone(&http)).call(
+            "penpot_delete_shape",
+            &json!({ "fileId": FILE_ID, "shapeId": shape_id, "recursive": true }),
+            &json!({}),
+            None,
+        );
+        assert!(support::is_error(&result), "{shape_id}");
+        let text = support::text_of(&result);
+        assert!(text.contains("root frame"), "{shape_id}: {text}");
+    }
+    let calls = http.calls();
+    assert_eq!(calls.len(), 2, "only the file reads reach the transport");
+    assert!(calls.iter().all(|call| call.url.ends_with("/get-file")));
+}
+
+#[test]
+fn delete_shape_rejects_an_unknown_shape_and_a_wrong_page() {
+    let http = Arc::new(RecordingHttp::ok(two_page_file()));
+    let missing = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_delete_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": "not-in-this-file" }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&missing));
+    assert!(support::text_of(&missing).contains("is not in file"));
+
+    let wrong_page = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_delete_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": RECT_ID, "pageId": OTHER_PAGE_ID }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&wrong_page));
+    assert!(
+        support::text_of(&wrong_page).contains("is not on page"),
+        "{}",
+        support::text_of(&wrong_page)
+    );
+    let calls = http.calls();
+    assert_eq!(calls.len(), 2);
+    assert!(calls.iter().all(|call| call.url.ends_with("/get-file")));
+}
+
+#[test]
+fn the_delete_shape_schema_declares_the_recursive_flag() {
+    let entry = catalog()
+        .into_iter()
+        .find(|entry| entry["name"] == json!("penpot_delete_shape"))
+        .expect("penpot_delete_shape in the catalog");
+    let schema = &entry["inputSchema"];
+    assert_eq!(schema["required"], json!(["fileId", "shapeId"]));
+    assert_eq!(schema["properties"]["recursive"]["type"], json!("boolean"));
+    assert_eq!(schema["additionalProperties"], json!(false));
+    let description = entry["description"].as_str().unwrap_or_default();
+    assert!(
+        description.contains("recursive"),
+        "description must name recursive: {description}"
+    );
 }

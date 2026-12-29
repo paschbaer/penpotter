@@ -36,12 +36,16 @@ RPCs are mapped so a saved version can be listed, previewed and restored.
 - `args.rs`: shared argument validation (unknown keys rejected, `name` 1..=250)
   for both the RPC tools (`body.rs`) and the semantic tools.
 - `shapes.rs`: semantic shape tools — `penpot_list_shapes`, `penpot_get_shape`,
-  `penpot_rename_shape`, `penpot_create_rect`, `penpot_set_shape_geometry`;
-  `dispatcher.rs` routes them, `response::text_result` wraps a JSON payload.
+  `penpot_rename_shape`, `penpot_create_rect`, `penpot_set_shape_geometry`,
+  `penpot_delete_shape` (one `del-obj`, root frame refused, containers only
+  with `recursive: true`); `dispatcher.rs` routes them, `response::text_result`
+  wraps a JSON payload.
+- `objects.rs`: `RectBox`, `rect_object`, `frame_object` — the `add-obj` object
+  maps (re-exported through `files` so existing paths keep working).
 - `transport.rs` / `reqwest_transport.rs`: a request carries a body encoding
   (`application/json` or `application/transit+json`) and an `Accept` media type;
   the answer is requested as JSON.
-- Frozen catalog (`test-fixtures/tool-catalog.json`) lists 18 tools:
+- Frozen catalog (`test-fixtures/tool-catalog.json`) lists 19 tools:
   `penpotter_info`, 12 RPC tools, 5 shape tools.
 - Tests: 217 green, `clippy -D warnings` clean.
 

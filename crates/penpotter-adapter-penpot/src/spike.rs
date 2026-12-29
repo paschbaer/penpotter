@@ -255,6 +255,56 @@ pub fn create_rect(
     Ok(lines.join("\n"))
 }
 
+/// Adds a probe frame with one child rect to the first page (two `add-obj`
+/// changes in one `update-file`) and prints the two ids — the fixture for a
+/// live recursive `penpot_delete_shape` run. Scratch file only.
+pub fn make_probe_frame(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    file_id: &str,
+) -> Result<String, PenpotterError> {
+    let before = get_file(http, config, file_id)?;
+    let revision = files::parse_revision(&before)?;
+    let Some((page_id, root)) = files::first_page_with_root(&before)? else {
+        return Ok(format!("file {file_id} has no page to add a frame to"));
+    };
+    let frame_id = files::new_uuid()?;
+    let child_id = files::new_uuid()?;
+    let box_ = files::RectBox {
+        x: 40.0,
+        y: 260.0,
+        width: 160.0,
+        height: 120.0,
+    };
+    let frame = files::frame_object(
+        &frame_id,
+        &page_id,
+        &root,
+        "penpotter probe frame",
+        box_,
+        &[child_id.as_str()],
+    );
+    let child = files::rect_object(
+        &child_id,
+        &page_id,
+        &frame_id,
+        "penpotter probe child",
+        box_,
+    );
+    let changes = [
+        files::add_obj(&frame_id, &page_id, &root, frame),
+        files::add_obj(&child_id, &page_id, &frame_id, child),
+    ];
+    let session_id = files::new_session_id()?;
+    update_file(http, config, file_id, &session_id, &revision, &changes)?;
+    let after = get_file(http, config, file_id)?;
+    let after_revision = files::parse_revision(&after)?;
+    Ok(format!(
+        "probe frame: file={} page={page_id} root={root} frame={frame_id} child={child_id} revn={} -> {}",
+        after_revision.id, revision.revn, after_revision.revn
+    ))
+}
+
 /// Prints the structure inventory of one `get-file` answer: key names and
 /// types of `top-level` and `data`, plus the first entry of every collection.
 /// Used to learn a deployment's answer shape without guessing.

@@ -188,3 +188,14 @@ history (snapshot revn 62).
 - 2026-12-28: default HTTP port changed from 3003 to 3004 (`PORT`,
   startup report, pinned fixture, README, `.vscode/mcp.json`, HTTP test
   harness); tests unchanged at 232 green, clippy clean.
+
+- 2026-12-29: `penpot_delete_shape` (sixth shape tool, 19 catalog entries): one
+  `del-obj` change, read-back verification; the page root frame and page id are
+  refused, a container needs `recursive: true` (Penpot's `delete-shape` removes
+  the whole subtree with the same change). `files::find_page`/
+  `descendant_ids`, `objects.rs` (RectBox + object builders moved out of
+  files.rs), spike `make-probe-frame` and `delete-shape` diagnostics.
+  Live on the scratch file: refusal without recursive, recursive delete of a
+  probe frame + child (deletedShapes 2, verified true, revn 93 → 94), leaf
+  delete (deletedShapes 1, verified true, revn 95 → 96). Tests: 238 green,
+  clippy clean.

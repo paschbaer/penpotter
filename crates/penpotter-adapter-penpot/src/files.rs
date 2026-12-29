@@ -200,6 +200,47 @@ pub fn find_shape(file: &Value, shape_id: &str) -> Result<Option<ShapeRef>, Penp
     Ok(None)
 }
 
+/// One page by id, from a `get-file` answer.
+pub fn find_page<'a>(file: &'a Value, page_id: &str) -> Result<Option<&'a Value>, PenpotterError> {
+    Ok(page_entries(file)?
+        .into_iter()
+        .find(|(id, _)| id == page_id)
+        .map(|(_, page)| page))
+}
+
+/// Ids of every descendant of one shape on a page, breadth-first in the order
+/// of each `shapes` child list, without duplicates. The shape itself is not
+/// included.
+pub fn descendant_ids(page: &Value, shape_id: &str) -> Vec<String> {
+    let entries = object_entries(page);
+    let mut out: Vec<String> = Vec::new();
+    let mut queue: Vec<String> = vec![shape_id.to_string()];
+    let mut index = 0;
+    while index < queue.len() {
+        let current = queue[index].clone();
+        index += 1;
+        let Some(shape) = entries
+            .iter()
+            .find(|(id, _)| *id == current)
+            .map(|(_, shape)| *shape)
+        else {
+            continue;
+        };
+        let Some(children) = shape.get("shapes").and_then(Value::as_array) else {
+            continue;
+        };
+        for child in children {
+            let Some(id) = child.as_str() else { continue };
+            if id == shape_id || out.iter().any(|known| known == id) {
+                continue;
+            }
+            out.push(id.to_string());
+            queue.push(id.to_string());
+        }
+    }
+    out
+}
+
 /// Attribute inventory of the first shape of each requested type: which keys
 /// a shape of that type carries, with their JSON types. Used to learn the
 /// object schema an `add-obj` change has to supply, without dumping shapes.
@@ -312,53 +353,7 @@ pub fn first_page_with_root(file: &Value) -> Result<Option<(String, String)>, Pe
     page_with_root(file, None)
 }
 
-/// The box of a rectangle: position and size in the parent frame's space.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct RectBox {
-    pub x: f64,
-    pub y: f64,
-    pub width: f64,
-    pub height: f64,
-}
-
-/// A rectangle object map for `add-obj`, in the camelCase form `get-file`
-/// answers. Carries the geometry Penpot's malli schema requires: the box plus
-/// `selrect`, the four corner `points` and the identity `transform`.
-pub fn rect_object(
-    id: &str,
-    page_id: &str,
-    frame_id: &str,
-    name: &str,
-    rect: RectBox,
-) -> Value {
-    let RectBox { x, y, width, height } = rect;
-    let transform = json!({ "a": 1, "b": 0, "c": 0, "d": 1, "e": 0, "f": 0 });
-    json!({
-        "id": id,
-        "type": "rect",
-        "name": name,
-        "pageId": page_id,
-        "frameId": frame_id,
-        "parentId": frame_id,
-        "x": x,
-        "y": y,
-        "width": width,
-        "height": height,
-        "rotation": 0,
-        "selrect": {
-            "x": x, "y": y, "width": width, "height": height,
-            "x1": x, "y1": y, "x2": x + width, "y2": y + height
-        },
-        "points": [
-            { "x": x, "y": y },
-            { "x": x + width, "y": y },
-            { "x": x + width, "y": y + height },
-            { "x": x, "y": y + height }
-        ],
-        "transform": transform,
-        "transformInverse": transform,
-    })
-}
+pub use crate::objects::{frame_object, rect_object, RectBox};
 
 /// The full object map of one shape (not just its reference), for verifying a
 /// change by reading the file back.

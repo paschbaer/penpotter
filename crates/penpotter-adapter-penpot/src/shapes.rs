@@ -17,12 +17,13 @@ use crate::geometry;
 use crate::transport::PenpotHttp;
 
 /// Every semantic tool name, in catalog order.
-pub const TOOL_NAMES: [&str; 5] = [
+pub const TOOL_NAMES: [&str; 6] = [
     "penpot_list_shapes",
     "penpot_get_shape",
     "penpot_rename_shape",
     "penpot_create_rect",
     "penpot_set_shape_geometry",
+    "penpot_delete_shape",
 ];
 
 /// Default and maximum number of shapes `penpot_list_shapes` answers.
@@ -47,6 +48,7 @@ pub fn call(
         "penpot_rename_shape" => rename_shape(http, config, args),
         "penpot_create_rect" => create_rect(http, config, args),
         "penpot_set_shape_geometry" => set_shape_geometry(http, config, args),
+        "penpot_delete_shape" => delete_shape(http, config, args),
         other => Err(PenpotterError::new(
             ErrorCode::ToolNotFound,
             format!("tool {other} is not a shape tool"),
@@ -353,6 +355,83 @@ fn set_shape_geometry(
         "width": rect.width,
         "height": rect.height,
         "verified": verified,
+        "revnBefore": revision.revn,
+        "revnAfter": after_revision.revn,
+    }))
+}
+
+/// Deletes one shape (`del-obj`) and verifies the removal by reading the file
+/// back. Penpot removes the shape together with all its descendants and
+/// unlinks it from its parent (`delete-shape`), so a container goes with one
+/// change too — but only when the caller passes `recursive: true`. The page's
+/// root frame (and the page id itself) can never be deleted.
+fn delete_shape(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    args: &Value,
+) -> Result<Value, PenpotterError> {
+    let args = Args::new("penpot_delete_shape", args)?;
+    args.allow(&["fileId", "shapeId", "pageId", "recursive"])?;
+    let file_id = args.required_string("fileId")?;
+    let shape_id = args.required_string("shapeId")?;
+    let page_wanted = args.optional_string("pageId")?;
+    let recursive = args.optional_bool("recursive")?.unwrap_or(false);
+
+    let before = change::get_file(http, config, &file_id)?;
+    let revision = files::parse_revision(&before)?;
+    let shape = files::find_shape(&before, &shape_id)?
+        .ok_or_else(|| not_found("penpot_delete_shape", &shape_id, &revision.id))?;
+    if let Some(wanted) = page_wanted.as_deref() {
+        if wanted != shape.page_id {
+            return Err(args.invalid(&format!(
+                "shape {shape_id} is not on page {wanted}"
+            )));
+        }
+    }
+    let Some(page) = files::find_page(&before, &shape.page_id)? else {
+        return Err(args.invalid(&format!(
+            "page {} is not in file {}",
+            shape.page_id, revision.id
+        )));
+    };
+    if shape_id == shape.page_id || shape_id == files::root_frame_id(&shape.page_id, page) {
+        return Err(args.invalid(&format!(
+            "shape {shape_id} is the root frame of page {} and cannot be deleted",
+            shape.page_id
+        )));
+    }
+    let descendants = files::descendant_ids(page, &shape_id);
+    if !descendants.is_empty() && !recursive {
+        return Err(args.invalid(&format!(
+            "shape {shape_id} has {} children; pass recursive: true to delete the subtree",
+            descendants.len()
+        )));
+    }
+
+    let session_id = files::new_session_id()?;
+    let change = files::del_obj(&shape.page_id, &shape_id);
+    change::update_file(http, config, &file_id, &session_id, &revision, &[change])?;
+
+    let after = change::get_file(http, config, &file_id)?;
+    let after_revision = files::parse_revision(&after)?;
+    let mut remaining = 0usize;
+    if files::find_shape(&after, &shape_id)?.is_some() {
+        remaining += 1;
+    }
+    for id in &descendants {
+        if files::find_shape(&after, id)?.is_some() {
+            remaining += 1;
+        }
+    }
+    Ok(json!({
+        "fileId": after_revision.id,
+        "shapeId": shape_id,
+        "pageId": shape.page_id,
+        "previousName": shape.name,
+        "kind": shape.kind,
+        "deletedShapes": 1 + descendants.len(),
+        "remaining": remaining,
+        "verified": remaining == 0,
         "revnBefore": revision.revn,
         "revnAfter": after_revision.revn,
     }))
