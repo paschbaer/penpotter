@@ -390,14 +390,19 @@ answer carrying `verified`, `revnBefore` and `revnAfter`.
   `penpot_create_text` adds a text shape whose content tree carries the default
   typography (`sourcesanspro`, 14, 400, normal, 1.2, 0, left, none, none);
   `penpot_set_shape_typography` writes the named typography keys onto every
-  paragraph of the existing tree. Both text-writing tools refuse a shape whose
-  type is not `text`, and the read-back text is matched paragraph by paragraph.
+  paragraph of the existing tree. `penpot_set_shape_text` carries the typography
+  of each existing paragraph onto the matching line (a new line takes the last
+  paragraph's style). The two tools that address an existing shape refuse a
+  shape whose type is not `text`; the read-back text is compared as a whole,
+  the paragraphs joined by newlines.
 - **Pages** — `penpot_create_page` (`add-page`), `penpot_rename_page`
   (`mod-page`), `penpot_delete_page` (`del-page`) and `penpot_duplicate_page`
   (`add-page` plus one cloned `add-obj` per object, parents before children,
-  every id fresh, `parentId`/`frameId`/`shapes`/`pageId` remapped, the page's
-  own root frame left out). A page delete refuses the file's only page, and a
-  page that still holds shapes beyond its root frame needs `recursive: true`.
+  every id fresh, `parentId`/`frameId`/`shapes`/`pageId` remapped; the page's
+  own root frame is not copied and every reference to it points at the new
+  page's root frame). A parent cycle or a non-positive size is refused, a page
+  delete refuses the file's only page, and a page that still holds shapes
+  beyond its root frame needs `recursive: true`.
 - **Shape types** — `penpot_create_frame` (`type: frame` with an empty `shapes`
   list) and `penpot_create_ellipse` (`type: ellipse`) are the live-proven
   rectangle object with another type; placement, the non-positive size refusal
@@ -413,13 +418,16 @@ answer carrying `verified`, `revnBefore` and `revnAfter`.
   there is no raw multi-change tool.
 - **History** — `penpot_restore_snapshot` sends `restore-file-snapshot` and
   reports the revision, page count and shape count before and after plus
-  `verified` (the revision moved forward).
+  `verified` — which only means the revision moved forward, not that the
+  restored content equals the snapshot.
 - **Generic attribute** — `penpot_set_shape_attr` sets one attribute named by
-  the caller to any JSON value (`mod-obj` set). The identity attributes `id`,
-  `type`, `pageId` (and `page-id`) are refused — writing them would corrupt the
-  object graph — and so are the record-typed `selrect` and `points` (only a
-  Transit body carries those, see `penpot_set_shape_geometry`). Moving a shape
-  by setting `parentId`/`frameId` does not repair the parents' `shapes` lists.
+  the caller to any JSON value (`mod-obj` set). The identity and structure
+  attributes `id`, `type`, `pageId` (and `page-id`) and `shapes` (the children
+  list) are refused — writing them would corrupt the object graph — and so are
+  the record-typed `selrect` and `points` (only a Transit body carries those,
+  see `penpot_set_shape_geometry`). Writing a box attribute (`x`, `y`, `width`,
+  `height`) leaves `selrect` and `points` stale, and moving a shape by setting
+  `parentId`/`frameId` does not repair the parents' `shapes` lists.
 
 Not covered yet (tracked follow-ups in `memory-bank/remaining-work-plan.md`):
 path and image creation (a path needs Penpot's path-content model, an image the

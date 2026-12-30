@@ -26,11 +26,6 @@ pub const TOOL_NAMES: [&str; 3] = [
     "penpot_set_shape_typography",
 ];
 
-/// Whether `name` is one of this module's tools.
-pub fn is_tool(name: &str) -> bool {
-    TOOL_NAMES.contains(&name)
-}
-
 /// Runs one text tool and returns its JSON payload.
 pub fn call(
     http: &dyn PenpotHttp,
@@ -91,11 +86,18 @@ fn set_shape_text(
     let before = change::get_file(http, config, &file_id)?;
     let revision = files::parse_revision(&before)?;
     let (shape, object) = stored_text_shape(&args, &before, &revision.id, &shape_id)?;
-    let typography = match object.get("content") {
-        Some(content_value) => content::first_typography(content_value),
-        None => content::default_typography(),
+    let typographies = match object.get("content") {
+        Some(content_value) => {
+            let carried = content::paragraph_typographies(content_value);
+            if carried.is_empty() {
+                vec![content::default_typography()]
+            } else {
+                carried
+            }
+        }
+        None => vec![content::default_typography()],
     };
-    let tree = content::content_tree(&text, &typography)?;
+    let tree = content::content_tree(&text, &typographies)?;
     let paragraphs = content::paragraphs(&tree).len();
     let edit = files::mod_obj_set(&shape.page_id, &shape_id, "content", tree);
     let back = edit::apply(http, config, &file_id, &revision, &[edit])?;
@@ -154,7 +156,7 @@ fn create_text(
     let mut object = rect_object(&shape_id, &page_id, &frame_id, &name, rect);
     object["type"] = json!("text");
     object["growType"] = json!("fixed");
-    object["content"] = content::content_tree(&text, &content::default_typography())?;
+    object["content"] = content::content_tree(&text, &[content::default_typography()])?;
     let add = files::add_obj(&shape_id, &page_id, &frame_id, object);
     let back = edit::apply(http, config, &file_id, &revision, &[add])?;
 

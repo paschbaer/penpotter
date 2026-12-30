@@ -1,8 +1,8 @@
 //! Composite tool registry: every tool that is not a plain RPC — the semantic
 //! shape tools, the library reader and the write packages — is a module that
-//! exports `TOOL_NAMES`, `is_tool` and `call`. This list is the one place a
-//! module is registered; the dispatcher walks it instead of growing a branch
-//! per module.
+//! exports `TOOL_NAMES` and `call`. This list is the one place a module is
+//! registered; the dispatcher walks it instead of growing a branch per module,
+//! and the module's `TOOL_NAMES` is the single source of its tool names.
 
 use penpotter_core::PenpotterError;
 use serde_json::Value;

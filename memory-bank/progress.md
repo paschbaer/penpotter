@@ -261,3 +261,12 @@ history (snapshot revn 62).
   `registry_catalog.rs`. Deferred with follow-ups F-WT-1..7: path, image,
   group, rotation, reparent/z-order, subtree clone and the live verification
   of the new payloads. TDD red → green per package; tests green, clippy clean.
+- 2026-12-30 (review round 1, findings R1–R13): fixed R1 (duplicate page maps
+  source root references to the nil-uuid root), R2 (per-paragraph typography
+  carry-over), R3/R13 (INSTRUCTIONS, catalog and README wording), R4 (`shapes`
+  is reserved), R5 (filtered `deletedShapes`), R6 (remaining-work-plan line
+  endings), R7 (snapshot `verified` meaning), R8 (parent cycle refused), R9
+  (root-frame guard shared via `place::refuse_root_frame`), R10 (single page
+  lookup, unused module `is_tool` removed), R12 part-fixed (object-array
+  sample in the drift guard); R11 tracked as F-WT-8. Tests green, clippy
+  clean.

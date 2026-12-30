@@ -107,20 +107,25 @@ pub fn default_typography() -> Vec<(String, String)> {
         .collect()
 }
 
-/// The typography of the first paragraph of a content tree, every key of
-/// `DEFAULT_TYPOGRAPHY` present: a key the paragraph does not carry keeps its
-/// default.
-pub fn first_typography(content: &Value) -> Vec<(String, String)> {
+/// The typography of one paragraph node, every key of `DEFAULT_TYPOGRAPHY`
+/// present: a key the paragraph does not carry keeps its default.
+fn typography_of(paragraph: &Value) -> Vec<(String, String)> {
     let mut out = default_typography();
-    let Some(first) = paragraphs(content).first().copied() else {
-        return out;
-    };
     for (key, slot) in out.iter_mut() {
-        if let Some(value) = first.get(key.as_str()).and_then(Value::as_str) {
+        if let Some(value) = paragraph.get(key.as_str()).and_then(Value::as_str) {
             *slot = value.to_string();
         }
     }
     out
+}
+
+/// The typography of every paragraph of a content tree, in document order;
+/// empty for a value without a paragraph.
+pub fn paragraph_typographies(content: &Value) -> Vec<Vec<(String, String)>> {
+    paragraphs(content)
+        .iter()
+        .map(|paragraph| typography_of(paragraph))
+        .collect()
 }
 
 /// Writes `typography` onto every paragraph node of `content` and answers how
@@ -140,14 +145,21 @@ pub fn set_typography(content: &mut Value, typography: &[(String, String)]) -> u
     touched
 }
 
-/// Builds a content tree for `text`: one paragraph per line, every paragraph
-/// carrying `typography`. Every node gets a fresh UUID.
+/// Builds a content tree for `text`: one paragraph per line; line `index`
+/// carries the `index`-th typography of `typographies`, and a line beyond the
+/// list carries the last one (the default typography when the list is empty).
+/// Every node gets a fresh UUID.
 pub fn content_tree(
     text: &str,
-    typography: &[(String, String)],
+    typographies: &[Vec<(String, String)>],
 ) -> Result<Value, PenpotterError> {
+    let fallback = typographies
+        .last()
+        .cloned()
+        .unwrap_or_else(default_typography);
     let mut paragraph_nodes = Vec::new();
-    for line in text.split('\n') {
+    for (index, line) in text.split('\n').enumerate() {
+        let typography = typographies.get(index).unwrap_or(&fallback);
         let mut paragraph = Map::new();
         paragraph.insert("id".to_string(), json!(files::new_uuid()?));
         paragraph.insert("type".to_string(), json!("paragraph"));

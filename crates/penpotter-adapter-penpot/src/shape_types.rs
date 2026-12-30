@@ -21,11 +21,6 @@ use crate::transport::PenpotHttp;
 /// Every tool name of this module, in catalog order.
 pub const TOOL_NAMES: [&str; 2] = ["penpot_create_frame", "penpot_create_ellipse"];
 
-/// Whether `name` is one of this module's tools.
-pub fn is_tool(name: &str) -> bool {
-    TOOL_NAMES.contains(&name)
-}
-
 /// The shape kind a call creates: the Penpot `type` and the tool that asks
 /// for it.
 #[derive(Clone, Copy)]

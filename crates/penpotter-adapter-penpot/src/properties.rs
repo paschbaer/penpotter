@@ -13,6 +13,7 @@ use crate::config::PenpotConfig;
 use crate::edit;
 use crate::files;
 use crate::geometry;
+use crate::place;
 use crate::transport::PenpotHttp;
 
 /// Every tool name of this module, in catalog order.
@@ -37,11 +38,6 @@ pub const BLEND_MODES: [&str; 16] = [
     "color",
     "luminosity",
 ];
-
-/// Whether `name` is one of this module's tools.
-pub fn is_tool(name: &str) -> bool {
-    TOOL_NAMES.contains(&name)
-}
 
 /// Runs one property tool and returns its JSON payload.
 pub fn call(
@@ -106,6 +102,7 @@ fn set_shape_fills(
     let before = change::get_file(http, config, &file_id)?;
     let revision = files::parse_revision(&before)?;
     let shape = stored_shape(&args, &before, &revision.id, &shape_id)?;
+    place::refuse_root_frame(&args, &shape)?;
     let mut operations = Vec::new();
     let mut requested: Vec<(&str, &Vec<Value>)> = Vec::new();
     if let Some(items) = &fills {
@@ -195,6 +192,7 @@ fn set_shape_properties(
     let before = change::get_file(http, config, &file_id)?;
     let revision = files::parse_revision(&before)?;
     let shape = stored_shape(&args, &before, &revision.id, &shape_id)?;
+    place::refuse_root_frame(&args, &shape)?;
     let change = geometry::mod_obj_set_many(&shape.page_id, &shape_id, operations);
     let back = edit::apply(http, config, &file_id, &revision, &[change])?;
 

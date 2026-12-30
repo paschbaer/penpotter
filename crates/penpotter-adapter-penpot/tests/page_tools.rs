@@ -222,7 +222,11 @@ fn delete_page_needs_recursive_for_a_page_that_holds_shapes() {
     assert!(!support::is_error(&deleted), "{}", support::text_of(&deleted));
     let payload = payload(&deleted);
     assert_eq!(payload["verified"], json!(true));
-    assert_eq!(payload["deletedShapes"], json!(3), "root frame, frame and rect");
+    assert_eq!(
+        payload["deletedShapes"],
+        json!(2),
+        "the frame and its child (the root frame is not counted)"
+    );
     let change = &http.calls()[1].body["changes"][0];
     assert_eq!(change["type"], json!("del-page"));
     assert_eq!(change["id"], json!(PAGE_ID));
@@ -317,4 +321,89 @@ fn page_tools_reject_an_undeclared_argument_without_a_request() {
         support::text_of(&result)
     );
     assert!(http.calls().is_empty());
+}
+
+const PAGE_X: &str = "66666666-6666-4666-8666-666666666666";
+const LEAF_X: &str = "77777777-7777-4777-8777-777777777777";
+
+/// A page whose root frame carries the page id (the fallback shape of
+/// `root_frame_id`) plus an empty second page.
+fn page_with_page_id_root() -> Value {
+    json!({
+        PAGE_X: { "name": "Solo", "objects": {
+            PAGE_X: {
+                "id": PAGE_X, "type": "frame", "name": "Root",
+                "shapes": [LEAF_X]
+            },
+            LEAF_X: {
+                "id": LEAF_X, "type": "rect", "name": "Leaf",
+                "pageId": PAGE_X, "parentId": PAGE_X, "frameId": PAGE_X,
+                "x": 1, "y": 2, "width": 3, "height": 4, "rotation": 0
+            }
+        } },
+        PAGE_B_ID: { "name": "Page 2", "objects": {} }
+    })
+}
+
+#[test]
+fn duplicate_page_points_cloned_top_level_objects_at_the_new_root_frame() {
+    let (_state, http) = stateful(page_with_page_id_root());
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_duplicate_page",
+        &json!({ "fileId": FILE_ID, "pageId": PAGE_X }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["verified"], json!(true));
+    assert_eq!(payload["copiedShapes"], json!(1));
+    let new_page = payload["pageId"].as_str().expect("new page id");
+    let change = &http.calls()[1].body["changes"][1];
+    assert_eq!(change["type"], json!("add-obj"));
+    assert_eq!(
+        change["frame-id"],
+        json!(ROOT_ID),
+        "the source root frame id is not reused"
+    );
+    assert_eq!(change["obj"]["parentId"], json!(ROOT_ID));
+    assert_eq!(change["obj"]["frameId"], json!(ROOT_ID));
+    assert_eq!(change["obj"]["pageId"], json!(new_page));
+    assert_ne!(new_page, PAGE_X);
+}
+
+/// A page whose two shapes name each other as parent, beside the root frame.
+fn cyclic_pages() -> Value {
+    json!({
+        PAGE_X: { "name": "Cycle", "objects": {
+            ROOT_ID: { "id": ROOT_ID, "type": "frame", "name": "Root", "shapes": [LEAF_X] },
+            LEAF_X: {
+                "id": LEAF_X, "type": "rect", "name": "A",
+                "parentId": PARENT_ID, "frameId": ROOT_ID,
+                "x": 1, "y": 2, "width": 3, "height": 4, "rotation": 0
+            },
+            PARENT_ID: {
+                "id": PARENT_ID, "type": "rect", "name": "B",
+                "parentId": LEAF_X, "frameId": ROOT_ID,
+                "x": 1, "y": 2, "width": 3, "height": 4, "rotation": 0
+            }
+        } },
+        PAGE_B_ID: { "name": "Page 2", "objects": {} }
+    })
+}
+
+#[test]
+fn duplicate_page_refuses_a_parent_cycle() {
+    let (_state, http) = stateful(cyclic_pages());
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_duplicate_page",
+        &json!({ "fileId": FILE_ID, "pageId": PAGE_X }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&result));
+    let text = support::text_of(&result);
+    assert!(text.contains("contract.invalid_arguments"), "{text}");
+    assert!(text.contains("cycle"), "{text}");
+    assert_eq!(http.calls().len(), 1, "one read, no write");
 }

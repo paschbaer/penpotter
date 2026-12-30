@@ -205,7 +205,7 @@ fn set_shape_attr_writes_one_attribute_and_verifies_it() {
 #[test]
 fn set_shape_attr_refuses_identity_and_record_typed_attributes() {
     let (_state, http) = stateful();
-    for attr in ["id", "type", "pageId", "selrect", "points"] {
+    for attr in ["id", "type", "pageId", "shapes", "selrect", "points"] {
         let result = support::dispatcher(Arc::clone(&http)).call(
             "penpot_set_shape_attr",
             &json!({ "fileId": FILE_ID, "shapeId": RECT_ID, "attr": attr, "value": "x" }),
@@ -244,4 +244,38 @@ fn set_shape_attr_requires_a_value_and_rejects_an_undeclared_argument() {
     assert!(support::is_error(&extra));
     assert!(support::text_of(&extra).contains("unknown argument"));
     assert!(http.calls().is_empty());
+}
+
+#[test]
+fn shape_tools_refuse_the_page_root_frame() {
+    let (_state, http) = stateful();
+    let attr = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_set_shape_attr",
+        &json!({ "fileId": FILE_ID, "shapeId": ROOT_ID, "attr": "opacity", "value": 0.5 }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&attr));
+    assert!(
+        support::text_of(&attr).contains("root frame"),
+        "{}",
+        support::text_of(&attr)
+    );
+
+    let duplicate = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_duplicate_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": ROOT_ID }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&duplicate));
+    assert!(
+        support::text_of(&duplicate).contains("root frame"),
+        "{}",
+        support::text_of(&duplicate)
+    );
+    assert!(
+        http.calls().iter().all(|call| call.url.ends_with("/get-file")),
+        "two reads, no write"
+    );
 }

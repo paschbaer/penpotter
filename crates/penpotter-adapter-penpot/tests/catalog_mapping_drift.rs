@@ -133,6 +133,9 @@ fn sample(name: &str, property: &Value) -> Value {
             // Without an enum a string item is sampled as a value, so the
             // mapper is really exercised; other item types stay empty.
             None if property["items"]["type"] == json!("string") => json!(["value-1"]),
+            // A list of objects is sampled with one empty object, so the
+            // object-item path is exercised instead of only the clear path.
+            None if property["items"]["type"] == json!("object") => json!([{}]),
             None => json!([]),
         },
         // A scalar enum is sampled with its first allowed value; every other

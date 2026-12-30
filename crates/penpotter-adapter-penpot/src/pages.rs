@@ -27,11 +27,6 @@ pub const TOOL_NAMES: [&str; 4] = [
     "penpot_duplicate_page",
 ];
 
-/// Whether `name` is one of this module's tools.
-pub fn is_tool(name: &str) -> bool {
-    TOOL_NAMES.contains(&name)
-}
-
 /// Runs one page tool and returns its JSON payload.
 pub fn call(
     http: &dyn PenpotHttp,
@@ -52,17 +47,31 @@ pub fn call(
     }
 }
 
-/// The page summary of `page_id`, or the invalid-arguments error naming it.
-fn stored_page(
+/// The page of `page_id`: its summary (name and object count) and its stored
+/// object map, from one lookup — or the invalid-arguments error naming it.
+fn stored_page<'a>(
     args: &Args,
-    file: &Value,
+    file: &'a Value,
     file_id: &str,
     page_id: &str,
-) -> Result<files::PageSummary, PenpotterError> {
-    files::pages(file)?
-        .into_iter()
-        .find(|page| page.id == page_id)
-        .ok_or_else(|| args.invalid(&format!("page {page_id} is not in file {file_id}")))
+) -> Result<(files::PageSummary, &'a Value), PenpotterError> {
+    let Some(page) = files::find_page(file, page_id)? else {
+        return Err(args.invalid(&format!("page {page_id} is not in file {file_id}")));
+    };
+    let name = page
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let objects = files::page_objects(page).len();
+    Ok((
+        files::PageSummary {
+            id: page_id.to_string(),
+            name,
+            objects,
+        },
+        page,
+    ))
 }
 
 /// Creates one empty page (`add-page`) and verifies it by reading the file back.
@@ -108,7 +117,7 @@ fn rename_page(
 
     let before = change::get_file(http, config, &file_id)?;
     let revision = files::parse_revision(&before)?;
-    let page = stored_page(&args, &before, &revision.id, &page_id)?;
+    let (page, _) = stored_page(&args, &before, &revision.id, &page_id)?;
     let edit = files::mod_page(&page_id, &name);
     let back = edit::apply(http, config, &file_id, &revision, &[edit])?;
     let observed = files::pages(&back.file)?
@@ -144,17 +153,12 @@ fn delete_page(
     let before = change::get_file(http, config, &file_id)?;
     let revision = files::parse_revision(&before)?;
     let pages = files::pages(&before)?;
-    let page = stored_page(&args, &before, &revision.id, &page_id)?;
+    let (page, page_value) = stored_page(&args, &before, &revision.id, &page_id)?;
     if pages.len() == 1 {
         return Err(args.invalid(&format!(
             "page {page_id} is the only page of file {file_id} and cannot be deleted"
         )));
     }
-    let Some(page_value) = files::find_page(&before, &page_id)? else {
-        return Err(args.invalid(&format!(
-            "page {page_id} is not in file {file_id}"
-        )));
-    };
     let root = files::root_frame_id(&page_id, page_value);
     let shapes = files::page_objects(page_value)
         .iter()
@@ -175,7 +179,7 @@ fn delete_page(
         "fileId": back.revision.id,
         "pageId": page_id,
         "previousName": page.name,
-        "deletedShapes": page.objects,
+        "deletedShapes": shapes,
         "verified": !remaining,
         "revnBefore": revision.revn,
         "revnAfter": back.revision.revn,
@@ -198,7 +202,7 @@ fn duplicate_page(
 
     let before = change::get_file(http, config, &file_id)?;
     let revision = files::parse_revision(&before)?;
-    let page = stored_page(&args, &before, &revision.id, &page_id)?;
+    let (page, page_value) = stored_page(&args, &before, &revision.id, &page_id)?;
     let name = match wanted_name {
         Some(name) => name,
         None if page.name.trim().is_empty() => "Copy".to_string(),
@@ -209,11 +213,6 @@ fn duplicate_page(
             "argument name must be at most {NAME_MAX_CHARS} characters"
         )));
     }
-    let Some(page_value) = files::find_page(&before, &page_id)? else {
-        return Err(args.invalid(&format!(
-            "page {page_id} is not in file {file_id}"
-        )));
-    };
     let new_page_id = files::new_uuid()?;
     let copies = clone_objects(&page_id, &new_page_id, page_value)?;
     let mut changes = vec![files::add_page(&new_page_id, &name)];
@@ -248,7 +247,9 @@ fn duplicate_page(
 }
 
 /// Copies the objects of a page with fresh ids, parents before their
-/// children. The page's own root frame stays behind: every page has its own.
+/// children. The page's own root frame stays behind: every page has its own,
+/// so every reference to the source root frame is rewritten to the nil-uuid
+/// root frame of the new page.
 fn clone_objects(
     page_id: &str,
     new_page_id: &str,
@@ -263,18 +264,25 @@ fn clone_objects(
     for (id, _) in &entries {
         remap.insert(id.clone(), files::new_uuid()?);
     }
-    let ordered = parents_first(&entries, &remap);
+    let mut references = remap.clone();
+    references.insert(root, files::NIL_FRAME_ID.to_string());
+    let ordered = parents_first(page_id, &entries, &remap)?;
     let mut out = Vec::with_capacity(entries.len());
     for index in ordered {
         let (old_id, object) = &entries[index];
-        let new_id = remap.get(old_id).cloned().unwrap_or_default();
+        let new_id = remap.get(old_id).cloned().ok_or_else(|| {
+            invalid_page(format!("page {page_id}: no fresh id for shape {old_id}"))
+        })?;
         let mut copy = (*object).clone();
         copy["id"] = json!(new_id);
         if copy.get("pageId").is_some() {
             copy["pageId"] = json!(new_page_id);
         }
         for key in ["parentId", "frameId"] {
-            if let Some(mapped) = copy.get(key).and_then(Value::as_str).and_then(|id| remap.get(id))
+            if let Some(mapped) = copy
+                .get(key)
+                .and_then(Value::as_str)
+                .and_then(|id| references.get(id))
             {
                 copy[key] = json!(mapped);
             }
@@ -282,7 +290,7 @@ fn clone_objects(
         if let Some(children) = copy.get("shapes").and_then(Value::as_array).cloned() {
             let mapped: Vec<Value> = children
                 .iter()
-                .map(|child| match child.as_str().and_then(|id| remap.get(id)) {
+                .map(|child| match child.as_str().and_then(|id| references.get(id)) {
                     Some(mapped) => json!(mapped),
                     None => child.clone(),
                 })
@@ -296,7 +304,13 @@ fn clone_objects(
 
 /// The indices of `entries` in an order that puts every parent before its
 /// children; objects whose parent is outside the page keep their source order.
-fn parents_first(entries: &[(String, &Value)], remap: &HashMap<String, String>) -> Vec<usize> {
+/// A parent cycle is refused: the add-obj changes would name parents that are
+/// not added yet.
+fn parents_first(
+    page_id: &str,
+    entries: &[(String, &Value)],
+    remap: &HashMap<String, String>,
+) -> Result<Vec<usize>, PenpotterError> {
     let mut pending: Vec<usize> = (0..entries.len()).collect();
     let mut ordered: Vec<usize> = Vec::with_capacity(entries.len());
     let mut emitted: Vec<String> = Vec::with_capacity(entries.len());
@@ -314,8 +328,15 @@ fn parents_first(entries: &[(String, &Value)], remap: &HashMap<String, String>) 
             !ready
         });
         if pending.len() == before {
-            ordered.append(&mut pending);
+            return Err(invalid_page(format!(
+                "page {page_id} carries a parent cycle and cannot be duplicated"
+            )));
         }
     }
-    ordered
+    Ok(ordered)
+}
+
+/// The invalid-arguments error of a page whose objects cannot be cloned.
+fn invalid_page(message: String) -> PenpotterError {
+    PenpotterError::new(ErrorCode::InvalidArguments, message, false)
 }

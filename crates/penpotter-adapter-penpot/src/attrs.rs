@@ -2,10 +2,12 @@
 //! caller names, verified by reading the file back.
 //!
 //! It is the escape hatch for attributes no dedicated tool covers. Attributes
-//! that identify the shape (`id`, `type`, `pageId`) are refused — writing them
-//! would corrupt the object graph — and so are the two attributes Penpot types
-//! as records (`selrect`, `points`), which only a Transit-encoded body can
-//! carry (`penpot_set_shape_geometry`).
+//! that identify or structure the shape (`id`, `type`, `pageId`, `shapes`) are
+//! refused — writing them would corrupt the object graph — and so are the two
+//! attributes Penpot types as records (`selrect`, `points`), which only a
+//! Transit-encoded body can carry (`penpot_set_shape_geometry`). Writing a
+//! box attribute (`x`, `y`, `width`, `height`) leaves `selrect` and `points`
+//! stale: use `penpot_set_shape_geometry` for geometry.
 
 use penpotter_core::{ErrorCode, PenpotterError};
 use serde_json::{json, Value};
@@ -15,13 +17,15 @@ use crate::change;
 use crate::config::PenpotConfig;
 use crate::edit;
 use crate::files;
+use crate::place;
 use crate::transport::PenpotHttp;
 
 /// Every tool name of this module, in catalog order.
 pub const TOOL_NAMES: [&str; 1] = ["penpot_set_shape_attr"];
 
-/// Attributes that identify or place a shape in the file's object graph.
-const RESERVED_ATTRS: [&str; 4] = ["id", "type", "pageId", "page-id"];
+/// Attributes that identify, place or structure a shape in the file's object
+/// graph: the identity keys, the page reference and the children list.
+const RESERVED_ATTRS: [&str; 5] = ["id", "type", "pageId", "page-id", "shapes"];
 
 /// Attributes Penpot validates as `Rect`/`Point` records.
 const RECORD_ATTRS: [&str; 2] = ["selrect", "points"];
@@ -80,6 +84,7 @@ fn set_shape_attr(
             revision.id
         )));
     };
+    place::refuse_root_frame(&args, &shape)?;
     let edit = files::mod_obj_set(&shape.page_id, &shape_id, &attr, value.clone());
     let back = edit::apply(http, config, &file_id, &revision, &[edit])?;
 

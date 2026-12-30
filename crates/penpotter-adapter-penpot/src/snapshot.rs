@@ -20,11 +20,6 @@ pub const TOOL_NAMES: [&str; 1] = ["penpot_restore_snapshot"];
 /// The RPC of the restore, as learned with `probe_history_rpcs`.
 pub const RESTORE_RPC: &str = "restore-file-snapshot";
 
-/// Whether `name` is one of this module's tools.
-pub fn is_tool(name: &str) -> bool {
-    TOOL_NAMES.contains(&name)
-}
-
 /// Runs the snapshot tool and returns its JSON payload.
 pub fn call(
     http: &dyn PenpotHttp,

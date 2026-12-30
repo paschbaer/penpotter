@@ -293,3 +293,27 @@ fn text_tools_reject_an_undeclared_argument_without_a_request() {
     );
     assert!(http.calls().is_empty());
 }
+
+#[test]
+fn set_shape_text_carries_the_typography_of_every_paragraph() {
+    let mut objects = objects();
+    objects[TEXT_ID]["content"]["children"][0]["children"][1]["fontSize"] = json!("40");
+    let (state, http) = stateful(objects);
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_set_shape_text",
+        &json!({ "fileId": FILE_ID, "shapeId": TEXT_ID, "text": "One\nTwo\nThree" }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    assert_eq!(payload(&result)["verified"], json!(true));
+    let stored = state.lock().expect("state").1.clone();
+    let paragraphs = stored[TEXT_ID]["content"]["children"][0]["children"]
+        .as_array()
+        .expect("paragraphs")
+        .clone();
+    assert_eq!(paragraphs.len(), 3);
+    assert_eq!(paragraphs[0]["fontSize"], json!("20"), "first paragraph style");
+    assert_eq!(paragraphs[1]["fontSize"], json!("40"), "second paragraph style");
+    assert_eq!(paragraphs[2]["fontSize"], json!("40"), "a new line carries the last style");
+}

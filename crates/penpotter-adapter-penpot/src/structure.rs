@@ -14,15 +14,11 @@ use crate::config::PenpotConfig;
 use crate::edit;
 use crate::files;
 use crate::geometry;
+use crate::place;
 use crate::transport::PenpotHttp;
 
 /// Every tool name of this module, in catalog order.
 pub const TOOL_NAMES: [&str; 1] = ["penpot_duplicate_shape"];
-
-/// Whether `name` is one of this module's tools.
-pub fn is_tool(name: &str) -> bool {
-    TOOL_NAMES.contains(&name)
-}
 
 /// Runs one structure tool and returns its JSON payload.
 pub fn call(
@@ -65,6 +61,7 @@ fn duplicate_shape(
     let Some(object) = files::find_shape_object(&before, &shape_id)? else {
         return Err(args.invalid(&format!("shape {shape_id} has no object map")));
     };
+    place::refuse_root_frame(&args, &shape)?;
     if geometry::has_children(object) {
         return Err(args.invalid(&format!(
             "shape {shape_id} is a {} with children; cloning a subtree is not supported",

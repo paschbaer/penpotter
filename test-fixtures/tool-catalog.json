@@ -645,7 +645,7 @@
   },
   {
     "name": "penpot_restore_snapshot",
-    "description": "Restore a file to one of its saved versions (get-file, restore-file-snapshot, get-file read-back) and report the revision, page and shape counts before and after.",
+    "description": "Restore a file to one of its saved versions (get-file, restore-file-snapshot, get-file read-back) and report the revision, page and shape counts before and after. verified only means the revision moved forward, not that the restored content equals the snapshot.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -658,7 +658,7 @@
   },
   {
     "name": "penpot_set_shape_attr",
-    "description": "Set one attribute of one shape to a JSON value (mod-obj set) and verify the result by reading the file back. The identity and structure attributes id, type, pageId and the record-typed selrect/points are refused; use penpot_set_shape_geometry for geometry.",
+    "description": "Set one attribute of one shape to a JSON value (mod-obj set) and verify the result by reading the file back. The identity and structure attributes id, type, pageId and shapes and the record-typed selrect/points are refused, and the root frame of a page cannot be written; a box attribute leaves selrect/points stale, so use penpot_set_shape_geometry for geometry.",
     "inputSchema": {
       "type": "object",
       "properties": {
