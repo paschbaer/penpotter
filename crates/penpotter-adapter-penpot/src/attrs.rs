@@ -30,11 +30,6 @@ const RESERVED_ATTRS: [&str; 5] = ["id", "type", "pageId", "page-id", "shapes"];
 /// Attributes Penpot validates as `Rect`/`Point` records.
 const RECORD_ATTRS: [&str; 2] = ["selrect", "points"];
 
-/// Whether `name` is one of this module's tools.
-pub fn is_tool(name: &str) -> bool {
-    TOOL_NAMES.contains(&name)
-}
-
 /// Runs the attribute tool and returns its JSON payload.
 pub fn call(
     http: &dyn PenpotHttp,
@@ -67,7 +62,7 @@ fn set_shape_attr(
     let value = args.required_value("value")?;
     if RESERVED_ATTRS.contains(&attr.as_str()) {
         return Err(args.invalid(&format!(
-            "attribute {attr} identifies the shape and cannot be written here"
+            "attribute {attr} identifies or structures the shape and cannot be written here"
         )));
     }
     if RECORD_ATTRS.contains(&attr.as_str()) {

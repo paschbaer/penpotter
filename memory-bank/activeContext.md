@@ -95,9 +95,10 @@ previewed and restored.
 - Deferred and tracked as F-WT-1..7 in `remaining-work-plan.md`: path, image,
   group creation, rotation, reparent/z-order, subtree clone, and the live
   verification of every new payload (no network in the session).
-- Review round 1 (Review Agent sub-45d70199, 2026-12-30): 0 high/critical,
+- Review round 1 (Review Agent sub-45d70199, 2026-12-30): 0 high/critical,
   3 medium (R1 clone root-frame remap, R2 per-paragraph typography carry-over,
-  R3 INSTRUCTIONS overclaim) and low/info findings. R1–R10 fixed with tests:\n  cloned top-level objects point at the new page's nil-uuid root frame, a
+  R3 INSTRUCTIONS overclaim) and low/info findings. R1–R10 fixed with tests:
+  cloned top-level objects point at the new page's nil-uuid root frame, a
   parent cycle is refused, `penpot_set_shape_text` carries each paragraph's
   typography (a new line takes the last style), the root frame is refused by
   `penpot_duplicate_shape`/`penpot_set_shape_attr`/`penpot_set_shape_fills`/
@@ -106,6 +107,10 @@ previewed and restored.
   the unused module `is_tool` predicates are gone and the INSTRUCTIONS,
   catalog and README wording is scoped. R11 tracked as F-WT-8 (`files.rs`
   over the LOC budget), R12 part-fixed (object-array sample), R13 fixed.
+- Review round 2 (Review Agent sub-9085f981, 2026-12-30): 0 high/critical,
+  findings R2-1..R2-5 (all low/info) fixed — memory-bank line endings and the
+  glued F-WT-8 row, `attrs::is_tool` removed, the root-frame refusal pinned for
+  both property tools, the reserved-attribute message reworded.
 
 ## Live findings (design.penpot.app, 2026-12-28)
 

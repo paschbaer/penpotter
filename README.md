@@ -410,10 +410,11 @@ answer carrying `verified`, `revnBefore` and `revnAfter`.
 - **Properties** — `penpot_set_shape_fills` writes `fills` and/or `strokes` in
   one change (`[]` clears a list); `penpot_set_shape_properties` writes
   `opacity` (0–1), `hidden`, `locked` and `blendMode` (one of Penpot's sixteen
-  blend modes) in one change. Both refuse a call that names no property.
+  blend modes) in one change. Both refuse the page's root frame as the target
+  and a call that names no property.
 - **Structure** — `penpot_duplicate_shape` copies one leaf shape with a fresh
-  id (`add-obj`) and the name `"<name> copy"` by default; a shape with children
-  is refused. "Batch" is how the tools above already write: one change with
+  id (`add-obj`) and the name `"<name> copy"` by default; the page's root frame
+  and a shape with children are refused. "Batch" is how the tools above already write: one change with
   several `set` operations, or several `add-obj` changes (page duplicate) —
   there is no raw multi-change tool.
 - **History** — `penpot_restore_snapshot` sends `restore-file-snapshot` and

@@ -270,3 +270,7 @@ history (snapshot revn 62).
   lookup, unused module `is_tool` removed), R12 part-fixed (object-array
   sample in the drift guard); R11 tracked as F-WT-8. Tests green, clippy
   clean.
+- 2026-12-30 (review round 2, findings R2-1..R2-5, all low/info): fixed
+  memory-bank line endings and the glued F-WT-8 row, removed `attrs::is_tool`,
+  added the root-frame refusal tests for the property tools and reworded the
+  reserved-attribute message. Tests green, clippy clean.

@@ -259,3 +259,37 @@ fn property_tools_reject_an_undeclared_argument_without_a_request() {
     assert!(support::text_of(&result).contains("unknown argument"));
     assert!(http.calls().is_empty());
 }
+
+#[test]
+fn property_tools_refuse_the_page_root_frame() {
+    let (_state, http) = stateful();
+    let fills = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_set_shape_fills",
+        &json!({ "fileId": FILE_ID, "shapeId": ROOT_ID, "fills": [] }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&fills));
+    assert!(
+        support::text_of(&fills).contains("root frame"),
+        "{}",
+        support::text_of(&fills)
+    );
+
+    let properties = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_set_shape_properties",
+        &json!({ "fileId": FILE_ID, "shapeId": ROOT_ID, "opacity": 0.5 }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&properties));
+    assert!(
+        support::text_of(&properties).contains("root frame"),
+        "{}",
+        support::text_of(&properties)
+    );
+    assert!(
+        http.calls().iter().all(|call| call.url.ends_with("/get-file")),
+        "two reads, no write"
+    );
+}
