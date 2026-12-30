@@ -46,7 +46,9 @@ const USAGE: &str = "usage: penpotter-spike <command> [args]\n  \
      set-attr <file-id> <shape-id> <attr>=<json> ...  one mod-obj with one set per argument\n  \
      delete-shape <file-id> <shape-id> [recursive]  penpot_delete_shape through the tool layer\n  \
      list-library <file-id>    the penpot_list_library projection of a file (read-only)\n  \
-     make-probe-frame <file-id>  add-obj a frame with one child rect (scratch file)";
+     make-probe-frame <file-id>  add-obj a frame with one child rect (scratch file)\
+     samples <file-id>         stored objects per shape type, rotated and image-filled samples\
+     tool <name> <args-json>   one MCP tool through the dispatcher (args as a JSON object)";
 
 /// What the caller asked for.
 #[derive(Debug)]
@@ -113,6 +115,10 @@ enum Command {
         recursive: bool,
     },
     MakeProbeFrame(String),
+    Samples(String),
+    ProbeChanges(String),
+    ProbeMedia,
+    Tool { name: String, args: String },
     Rename { file_id: String, name: String },
 }
 
@@ -242,6 +248,15 @@ fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Command, String>
                 }
             };
             Ok(Command::DeleteShape { file_id, shape_id, recursive })
+        }
+        "samples" => Ok(Command::Samples(need(&mut rest, "samples <file-id>")?)),
+        "probe-changes" => Ok(Command::ProbeChanges(need(&mut rest, "probe-changes <file-id>")?)),
+        "probe-media" => Ok(Command::ProbeMedia),
+        "tool" => {
+            let usage = "tool <name> <args-json>";
+            let name = need(&mut rest, usage)?;
+            let args = need(&mut rest, usage)?;
+            Ok(Command::Tool { name, args })
         }
         "make-probe-frame" => Ok(Command::MakeProbeFrame(need(
             &mut rest,
@@ -391,6 +406,41 @@ fn main() -> ExitCode {
         Command::MakeProbeFrame(file_id) => {
             spike::make_probe_frame(&transport, &config, file_id)
         }
+        Command::Samples(file_id) => probes::sample_shapes(&transport, &config, file_id),
+        Command::ProbeChanges(file_id) => probes::probe_changes(&transport, &config, file_id),
+        Command::ProbeMedia => Ok(probes::probe_media_rpcs(&transport, &config)),
+        Command::Tool { name, args } => (|| {
+            let parsed: serde_json::Value = serde_json::from_str(args).map_err(|error| {
+                penpotter_core::PenpotterError::new(
+                    penpotter_core::ErrorCode::InvalidArguments,
+                    format!("tool args must be JSON: {error}"),
+                    false,
+                )
+            })?;
+            let client = ReqwestTransport::new(timeout_from_env()).map_err(|error| {
+                penpotter_core::PenpotterError::new(
+                    penpotter_core::ErrorCode::TransportUnavailable,
+                    format!("http client: {error}"),
+                    false,
+                )
+            })?;
+            let dispatcher = penpotter_adapter_penpot::PenpotDispatcher::new(
+                std::sync::Arc::new(client),
+                config.clone(),
+            );
+            use penpotter_core::ToolDispatcher as _;
+            let result = dispatcher.call(name, &parsed, &json!({}), None);
+            let text = result["content"][0]["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let flag = if result["isError"].as_bool().unwrap_or(false) {
+                "ERROR "
+            } else {
+                ""
+            };
+            Ok::<String, penpotter_core::PenpotterError>(format!("{flag}{text}"))
+        })(),
         Command::Rename { file_id, name } => {
             spike::run(&transport, &config, file_id, Some(name.as_str()))
         }
@@ -539,6 +589,10 @@ mod tests {
         assert!(matches!(
             parse(&["make-probe-frame", "f-1"]),
             Ok(Command::MakeProbeFrame(id)) if id == "f-1"
+        ));
+        assert!(matches!(
+            parse(&["samples", "f-1"]),
+            Ok(Command::Samples(id)) if id == "f-1"
         ));
     }
 

@@ -69,6 +69,39 @@ pub fn ellipse_object(
     object
 }
 
+/// A path object map for `add-obj`: the rectangle geometry with type `path`
+/// and the path content string. Penpot parses the string (an SVG path in
+/// absolute page coordinates) and stores its normalized form.
+pub fn path_object(
+    id: &str,
+    page_id: &str,
+    frame_id: &str,
+    name: &str,
+    rect: RectBox,
+    path: &str,
+) -> Value {
+    let mut object = rect_object(id, page_id, frame_id, name, rect);
+    object["type"] = json!("path");
+    object["content"] = json!(path);
+    object
+}
+
+/// A group object map for `add-obj`: the rectangle geometry with type `group`
+/// and an empty `shapes` list — the children follow by the `mov-objects`
+/// change that reparents them into the group.
+pub fn group_object(
+    id: &str,
+    page_id: &str,
+    frame_id: &str,
+    name: &str,
+    rect: RectBox,
+) -> Value {
+    let mut object = rect_object(id, page_id, frame_id, name, rect);
+    object["type"] = json!("group");
+    object["shapes"] = json!([]);
+    object
+}
+
 /// A frame object map for `add-obj`: the rectangle object with type `frame`
 /// and the listed children, used by the frame tools and the delete probe.
 pub fn frame_object(

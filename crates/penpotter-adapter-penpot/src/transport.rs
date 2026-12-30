@@ -84,9 +84,39 @@ impl std::fmt::Display for TransportError {
 
 impl std::error::Error for TransportError {}
 
+/// One raw request body: the resolved URL, the token, the content type and
+/// the body bytes — for the multipart upload the media RPC needs.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RawRequest {
+    pub url: String,
+    pub token: String,
+    pub content_type: String,
+    pub body: Vec<u8>,
+}
+
+impl std::fmt::Debug for RawRequest {
+    /// The access token never appears in diagnostics.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RawRequest")
+            .field("url", &self.url)
+            .field("token", &"<redacted>")
+            .field("content_type", &self.content_type)
+            .field("body_bytes", &self.body.len())
+            .finish()
+    }
+}
+
 /// Port: sends one JSON request and returns the decoded response.
 pub trait PenpotHttp: Send + Sync {
     fn post_json(&self, request: &PenpotRequest) -> Result<PenpotResponse, TransportError>;
+
+    /// Sends one pre-encoded body (a multipart upload). A transport that does
+    /// not support raw bodies answers [`TransportError::Unavailable`].
+    fn post_raw(&self, _request: &RawRequest) -> Result<PenpotResponse, TransportError> {
+        Err(TransportError::Unavailable(
+            "this transport cannot send raw request bodies".to_string(),
+        ))
+    }
 }
 
 /// Fallback transport used when no HTTPS client could be constructed: every

@@ -1,11 +1,12 @@
 //! Shape type creation scenarios (Design Model / Change Protocol context):
-//! `penpot_create_frame` and `penpot_create_ellipse`.
+//! `penpot_create_frame`, `penpot_create_ellipse`, `penpot_create_path` and
+//! `penpot_create_group`.
 
 mod support;
 
 use std::sync::{Arc, Mutex};
 
-use penpotter_adapter_penpot::{PenpotRequest, PenpotResponse};
+use penpotter_adapter_penpot::{BodyEncoding, PenpotRequest, PenpotResponse};
 use penpotter_core::ToolDispatcher;
 use serde_json::{json, Value};
 
@@ -33,7 +34,11 @@ fn objects() -> Value {
 }
 
 fn stateful() -> (Arc<Mutex<(u64, Value)>>, Arc<RecordingHttp>) {
-    let state = Arc::new(Mutex::new((12u64, objects())));
+    stateful_with(objects())
+}
+
+fn stateful_with(objects: Value) -> (Arc<Mutex<(u64, Value)>>, Arc<RecordingHttp>) {
+    let state = Arc::new(Mutex::new((12u64, objects)));
     let responder_state = Arc::clone(&state);
     let http = Arc::new(RecordingHttp::new(move |request: &PenpotRequest| {
         let mut state = responder_state.lock().expect("state");
@@ -56,15 +61,40 @@ fn stateful() -> (Arc<Mutex<(u64, Value)>>, Arc<RecordingHttp>) {
                 }),
             });
         }
-        for change in request.body["changes"].as_array().expect("changes array") {
-            assert_eq!(change["type"], json!("add-obj"));
-            let id = change["id"].as_str().expect("shape id").to_string();
-            let object = change["obj"].clone();
-            state
-                .1
-                .as_object_mut()
-                .expect("objects")
-                .insert(id, object);
+        for change in &support::changes_of(request) {
+            match change["type"].as_str() {
+                Some("add-obj") => {
+                    let id = change["id"].as_str().expect("shape id").to_string();
+                    let object = change["obj"].clone();
+                    let parent = object
+                        .get("parentId")
+                        .and_then(Value::as_str)
+                        .unwrap_or(ROOT_ID)
+                        .to_string();
+                    let objects = state.1.as_object_mut().expect("objects");
+                    objects.insert(id.clone(), object);
+                    // Penpot registers a new object in its parent's shapes list.
+                    if let Some(list) = objects
+                        .get_mut(&parent)
+                        .and_then(|parent| parent.get_mut("shapes"))
+                        .and_then(Value::as_array_mut)
+                    {
+                        list.push(json!(id));
+                    }
+                }
+                Some("mod-obj") => {
+                    let id = change["id"].as_str().expect("shape id");
+                    let shape = state
+                        .1
+                        .get_mut(id)
+                        .unwrap_or_else(|| panic!("stored shape {id}"));
+                    for op in change["operations"].as_array().expect("operations") {
+                        let key = support::stored_attr(op["attr"].as_str().expect("attr"));
+                        shape[key.as_str()] = op["val"].clone();
+                    }
+                }
+                other => panic!("unexpected change {other:?}"),
+            }
         }
         state.0 += 1;
         Ok(PenpotResponse {
@@ -209,4 +239,208 @@ fn create_frame_rejects_an_undeclared_argument_without_a_request() {
     assert!(support::is_error(&result));
     assert!(support::text_of(&result).contains("unknown argument"));
     assert!(http.calls().is_empty());
+}
+
+#[test]
+fn create_path_sends_add_obj_with_the_content_string_and_verifies_it() {
+    let (_state, http) = stateful();
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_create_path",
+        &json!({
+            "fileId": FILE_ID, "name": "Triangle",
+            "path": "M 10 10 L 50 10 L 50 40 Z",
+            "x": 10.0, "y": 10.0, "width": 40.0, "height": 30.0
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["verified"], json!(true));
+    assert_eq!(payload["type"], json!("path"));
+    assert_eq!(payload["content"], json!("M 10 10 L 50 10 L 50 40 Z"));
+
+    let calls = http.calls();
+    let change = &calls[1].body["changes"][0];
+    assert_eq!(change["obj"]["type"], json!("path"));
+    assert_eq!(change["obj"]["content"], json!("M 10 10 L 50 10 L 50 40 Z"));
+    assert_eq!(change["obj"]["width"], json!(40.0));
+}
+
+#[test]
+fn create_path_requires_path_content_without_a_request() {
+    let http = stateful().1;
+    let dispatcher = support::dispatcher(Arc::clone(&http));
+    let missing = dispatcher.call(
+        "penpot_create_path",
+        &json!({
+            "fileId": FILE_ID, "name": "Triangle",
+            "x": 0.0, "y": 0.0, "width": 10.0, "height": 10.0
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&missing));
+    assert!(support::text_of(&missing).contains("missing required argument path"));
+    let blank = dispatcher.call(
+        "penpot_create_path",
+        &json!({
+            "fileId": FILE_ID, "name": "Triangle", "path": "   ",
+            "x": 0.0, "y": 0.0, "width": 10.0, "height": 10.0
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&blank));
+    assert!(http.calls().is_empty(), "no request for a refused call");
+}
+
+fn group_objects() -> Value {
+    json!({
+        ROOT_ID: {
+            "id": ROOT_ID, "type": "frame", "name": "Root Frame",
+            "x": 0, "y": 0, "width": 800, "height": 600, "shapes": [RECT_ID, OTHER_ROOT_ID]
+        },
+        RECT_ID: {
+            "id": RECT_ID, "type": "rect", "name": "Rectangle",
+            "pageId": PAGE_ID, "parentId": ROOT_ID, "frameId": ROOT_ID,
+            "x": 10, "y": 20, "width": 30, "height": 40, "rotation": 0,
+            "selrect": { "x": 10, "y": 20, "width": 30, "height": 40,
+                         "x1": 10, "y1": 20, "x2": 40, "y2": 60 }
+        },
+        OTHER_ROOT_ID: {
+            "id": OTHER_ROOT_ID, "type": "rect", "name": "Second",
+            "pageId": PAGE_ID, "parentId": ROOT_ID, "frameId": ROOT_ID,
+            "x": 100, "y": 50, "width": 20, "height": 10, "rotation": 0,
+            "selrect": { "x": 100, "y": 50, "width": 20, "height": 10,
+                         "x1": 100, "y1": 50, "x2": 120, "y2": 60 }
+        }
+    })
+}
+
+#[test]
+fn create_group_adds_the_group_and_moves_the_children_into_it() {
+    let (state, http) = stateful_with(group_objects());
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_create_group",
+        &json!({
+            "fileId": FILE_ID, "name": "Pair",
+            "shapeIds": [RECT_ID, OTHER_ROOT_ID]
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["verified"], json!(true));
+    assert_eq!(payload["groupedShapes"], json!(2));
+    let group_id = payload["shapeId"].as_str().expect("group id").to_string();
+
+    let calls = http.calls();
+    assert_eq!(calls.len(), 5, "read -> add-obj -> read -> reparent -> read");
+    let add = support::changes_of(&calls[1]);
+    assert_eq!(add.len(), 1);
+    assert_eq!(add[0]["type"], json!("add-obj"));
+    assert_eq!(add[0]["obj"]["type"], json!("group"));
+    assert_eq!(add[0]["obj"]["x"], json!(10.0));
+    assert_eq!(add[0]["obj"]["y"], json!(20.0));
+    assert_eq!(add[0]["obj"]["width"], json!(110.0), "union of both boxes");
+    assert_eq!(add[0]["obj"]["height"], json!(40.0), "union of both boxes");
+    assert_eq!(calls[3].encoding, BodyEncoding::Transit);
+    let changes = support::changes_of(&calls[3]);
+    assert_eq!(
+        changes.len(),
+        4,
+        "two children, the group list and the old parent list"
+    );
+    assert_eq!(changes[0]["id"], json!(RECT_ID));
+    assert_eq!(
+        changes[0]["operations"],
+        json!([
+            { "type": "set", "attr": "parent-id", "val": group_id },
+            { "type": "set", "attr": "frame-id", "val": ROOT_ID }
+        ])
+    );
+    assert_eq!(changes[1]["id"], json!(OTHER_ROOT_ID));
+    assert_eq!(changes[2]["id"], json!(group_id));
+    assert_eq!(
+        changes[2]["operations"][0]["val"],
+        json!([RECT_ID, OTHER_ROOT_ID])
+    );
+    assert_eq!(changes[3]["id"], json!(ROOT_ID));
+    assert_eq!(changes[3]["operations"][0]["val"], json!([group_id]));
+
+    let stored = state.lock().expect("state").1.clone();
+    assert_eq!(stored[&group_id]["shapes"], json!([RECT_ID, OTHER_ROOT_ID]));
+    assert_eq!(stored[RECT_ID]["parentId"], json!(group_id));
+    assert_eq!(stored[ROOT_ID]["shapes"], json!([group_id]), "the old parent keeps only the group");
+}
+
+#[test]
+fn create_group_requires_at_least_two_shapes() {
+    let http = stateful().1;
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_create_group",
+        &json!({ "fileId": FILE_ID, "name": "Pair", "shapeIds": [RECT_ID] }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&result));
+    assert!(
+        support::text_of(&result).contains("at least two shapes"),
+        "{}",
+        support::text_of(&result)
+    );
+    assert!(http.calls().is_empty(), "no request for a refused call");
+}
+/// Grouping inside an existing group: the group object carries the frame as
+/// its `frameId`, the parent group as its `parentId`, and the frame's list
+/// stays what it was before the call.
+#[test]
+fn create_group_inside_another_group_keeps_frame_and_parent_apart() {
+    const GROUP_ID: &str = "66666666-6666-4666-8666-666666666666";
+    let objects = json!({
+        ROOT_ID: {
+            "id": ROOT_ID, "type": "frame", "name": "Root Frame",
+            "x": 0, "y": 0, "width": 800, "height": 600, "shapes": [GROUP_ID]
+        },
+        GROUP_ID: {
+            "id": GROUP_ID, "type": "group", "name": "Outer",
+            "pageId": PAGE_ID, "parentId": ROOT_ID, "frameId": ROOT_ID,
+            "x": 0, "y": 0, "width": 300, "height": 200, "rotation": 0,
+            "shapes": [RECT_ID, OTHER_ROOT_ID]
+        },
+        RECT_ID: {
+            "id": RECT_ID, "type": "rect", "name": "Rectangle",
+            "pageId": PAGE_ID, "parentId": GROUP_ID, "frameId": ROOT_ID,
+            "x": 10, "y": 20, "width": 30, "height": 40, "rotation": 0
+        },
+        OTHER_ROOT_ID: {
+            "id": OTHER_ROOT_ID, "type": "rect", "name": "Second",
+            "pageId": PAGE_ID, "parentId": GROUP_ID, "frameId": ROOT_ID,
+            "x": 100, "y": 50, "width": 20, "height": 10, "rotation": 0
+        }
+    });
+    let (state, http) = stateful_with(objects);
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_create_group",
+        &json!({ "fileId": FILE_ID, "name": "Inner", "shapeIds": [RECT_ID, OTHER_ROOT_ID] }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["verified"], json!(true));
+    let inner = payload["shapeId"].as_str().expect("group id").to_string();
+    let adds = support::changes_of(&http.calls()[1]);
+    assert_eq!(adds[0]["obj"]["parentId"], json!(GROUP_ID));
+    assert_eq!(adds[0]["obj"]["frameId"], json!(ROOT_ID));
+    assert_eq!(adds[0]["frame-id"], json!(ROOT_ID));
+
+    let stored = state.lock().expect("state").1.clone();
+    assert_eq!(stored[&inner]["parentId"], json!(GROUP_ID));
+    assert_eq!(stored[&inner]["frameId"], json!(ROOT_ID));
+    assert_eq!(stored[GROUP_ID]["shapes"], json!([inner]));
+    assert_eq!(stored[ROOT_ID]["shapes"], json!([GROUP_ID]), "the frame is unchanged");
+    assert_eq!(stored[RECT_ID]["parentId"], json!(inner));
 }

@@ -15,10 +15,15 @@ use crate::files;
 use crate::geometry;
 use crate::json_eq;
 use crate::place;
+use crate::transit;
 use crate::transport::PenpotHttp;
 
 /// Every tool name of this module, in catalog order.
-pub const TOOL_NAMES: [&str; 2] = ["penpot_set_shape_fills", "penpot_set_shape_properties"];
+pub const TOOL_NAMES: [&str; 3] = [
+    "penpot_set_shape_fills",
+    "penpot_set_shape_properties",
+    "penpot_set_shape_rotation",
+];
 
 /// The blend modes Penpot accepts.
 pub const BLEND_MODES: [&str; 16] = [
@@ -50,6 +55,7 @@ pub fn call(
     match name {
         "penpot_set_shape_fills" => set_shape_fills(http, config, args),
         "penpot_set_shape_properties" => set_shape_properties(http, config, args),
+        "penpot_set_shape_rotation" => set_shape_rotation(http, config, args),
         other => Err(PenpotterError::new(
             ErrorCode::ToolNotFound,
             format!("tool {other} is not a property tool"),
@@ -135,18 +141,34 @@ fn set_shape_fills(
     let revision = files::parse_revision(&before)?;
     let shape = stored_shape(&args, &before, &revision.id, &shape_id)?;
     place::refuse_root_frame(&args, &before, &shape)?;
-    let mut operations = Vec::new();
     let mut requested: Vec<(&str, &Vec<Value>)> = Vec::new();
     if let Some(items) = &fills {
-        operations.push(set("fills", json!(items)));
         requested.push(("fills", items));
     }
     if let Some(items) = &strokes {
-        operations.push(set("strokes", json!(items)));
         requested.push(("strokes", items));
     }
-    let change = geometry::mod_obj_set_many(&shape.page_id, &shape_id, operations);
-    let back = edit::apply(http, config, &file_id, &revision, &[change])?;
+    // A stroke that names an alignment (or another keyword-typed enum) cannot
+    // travel in a JSON body: Penpot types the value as a keyword (`:inner`),
+    // so the change goes out as Transit.
+    let needs_transit = requested
+        .iter()
+        .any(|(_, items)| transit::needs_keyword_values(items));
+    let back = if needs_transit {
+        let attributes: Vec<(&str, Value)> = requested
+            .iter()
+            .map(|(attr, items)| (*attr, json!(items)))
+            .collect();
+        let change = transit::mod_obj_set_change(&shape.page_id, &shape_id, &attributes);
+        edit::apply_transit(http, config, &file_id, &revision, &[change])?
+    } else {
+        let operations: Vec<Value> = requested
+            .iter()
+            .map(|(attr, items)| set(attr, json!(items)))
+            .collect();
+        let change = geometry::mod_obj_set_many(&shape.page_id, &shape_id, operations);
+        edit::apply(http, config, &file_id, &revision, &[change])?
+    };
 
     let stored = files::find_shape_object(&back.file, &shape_id)?;
     let verified = stored.is_some_and(|object| {
@@ -244,6 +266,60 @@ fn set_shape_properties(
         "shapeId": shape_id,
         "pageId": shape.page_id,
         "properties": Value::Object(properties),
+        "verified": verified,
+        "revnBefore": revision.revn,
+        "revnAfter": back.revision.revn,
+    }))
+}
+
+/// Writes the rotation of one shape in degrees together with the geometry
+/// that follows it (matrix, inverse matrix, the rotated corners and their
+/// bounding box) in one Transit change, and verifies the stored shape by
+/// reading the file back.
+fn set_shape_rotation(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    args: &Value,
+) -> Result<Value, PenpotterError> {
+    let args = Args::new("penpot_set_shape_rotation", args)?;
+    args.allow(&["fileId", "shapeId", "rotation"])?;
+    let file_id = args.required_string("fileId")?;
+    let shape_id = args.required_string("shapeId")?;
+    let degrees = args.required_number("rotation")?;
+
+    let before = change::get_file(http, config, &file_id)?;
+    let revision = files::parse_revision(&before)?;
+    let shape = stored_shape(&args, &before, &revision.id, &shape_id)?;
+    place::refuse_root_frame(&args, &before, &shape)?;
+    let Some(object) = files::find_shape_object(&before, &shape_id)? else {
+        return Err(args.invalid(&format!("shape {shape_id} has no object map")));
+    };
+    if geometry::has_children(object) {
+        return Err(args.invalid(&format!(
+            "shape {shape_id} is a {} with children; only a leaf shape can be rotated (its children would keep stale geometry)",
+            shape.kind
+        )));
+    }
+    let Some(rect) = geometry::shape_box(object) else {
+        return Err(args.invalid(&format!(
+            "shape {shape_id} carries no numeric box to rotate about"
+        )));
+    };
+    let change = geometry::rotation_change(&shape.page_id, &shape_id, rect, degrees);
+    let back = edit::apply_transit(http, config, &file_id, &revision, &[change])?;
+
+    let stored = files::find_shape_object(&back.file, &shape_id)?;
+    let verified = stored.is_some_and(|object| geometry::rotation_matches(object, rect, degrees));
+    let matrix = geometry::rotation_matrix(rect, degrees);
+    Ok(json!({
+        "fileId": back.revision.id,
+        "shapeId": shape_id,
+        "pageId": shape.page_id,
+        "rotation": degrees,
+        "transform": {
+            "a": matrix[0], "b": matrix[1], "c": matrix[2],
+            "d": matrix[3], "e": matrix[4], "f": matrix[5],
+        },
         "verified": verified,
         "revnBefore": revision.revn,
         "revnAfter": back.revision.revn,

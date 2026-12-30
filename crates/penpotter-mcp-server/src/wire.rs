@@ -29,10 +29,11 @@ and item count; the token values stay in the file) — is read with penpot_list_
 Each write changes Penpot state — penpot_rename_shape, penpot_create_rect, penpot_set_shape_geometry, \
 penpot_delete_shape, the text tools penpot_set_shape_text, penpot_create_text and penpot_set_shape_typography, \
 the page tools penpot_create_page, penpot_rename_page, penpot_delete_page and penpot_duplicate_page, the shape \
-type tools penpot_create_frame and penpot_create_ellipse, the property tools penpot_set_shape_fills and \
-penpot_set_shape_properties, penpot_duplicate_shape, penpot_restore_snapshot, penpot_set_shape_attr, and the \
-rename/delete/create/duplicate tools of teams, projects and files. The shape, text, page, property, structure \
-and snapshot tools report verified plus the revision before and after from a read-back; the team, project and \
+type tools penpot_create_frame, penpot_create_ellipse, penpot_create_path and penpot_create_group, the image \
+tool penpot_create_image, the property tools penpot_set_shape_fills, penpot_set_shape_properties and \
+penpot_set_shape_rotation, penpot_duplicate_shape, penpot_move_shape, penpot_restore_snapshot, penpot_set_shape_attr, and the \
+rename/delete/create/duplicate tools of teams, projects and files. The shape, text, page, property, structure, \
+media and snapshot tools report verified plus the revision before and after from a read-back; the team, project and \
 file RPC writes answer the RPC result directly.";
 
 

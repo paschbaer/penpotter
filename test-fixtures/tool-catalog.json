@@ -631,7 +631,7 @@
   },
   {
     "name": "penpot_duplicate_shape",
-    "description": "Duplicate one leaf shape (add-obj with a fresh shape id) and verify the copy by reading the file back. A shape with children is refused; pass the copy's new name with name.",
+    "description": "Duplicate a shape subtree (one add-obj per object with fresh ids, parents before their children) and verify the copies by reading the file back. The copy of the root shape carries name; name defaults to \"<name> copy\".",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -668,6 +668,90 @@
         "value": { "description": "The new JSON value of the attribute." }
       },
       "required": ["fileId", "shapeId", "attr", "value"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_create_path",
+    "description": "Create a path shape (add-obj with type path) from an SVG path string in absolute page coordinates and verify it by reading the file back. Penpot parses the string and stores its normalized form; x, y, width and height are the bounding box of the path.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "pageId": { "type": "string", "description": "Optional: the page to write to (default the first page)." },
+        "frameId": { "type": "string", "description": "Optional: the frame that receives the path (default the page's root frame)." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 250, "description": "Path name (1-250 characters)." },
+        "path": { "type": "string", "description": "Path data in Penpot's SVG path syntax, absolute page coordinates (e.g. \"M 10 10 L 50 10 L 50 40 Z\")." },
+        "x": { "type": "number", "description": "Left edge of the bounding box in the parent frame's space." },
+        "y": { "type": "number", "description": "Top edge of the bounding box in the parent frame's space." },
+        "width": { "type": "number", "description": "Width of the bounding box, greater than zero." },
+        "height": { "type": "number", "description": "Height of the bounding box, greater than zero." }
+      },
+      "required": ["fileId", "name", "path", "x", "y", "width", "height"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_create_group",
+    "description": "Group two or more shapes of one parent: add-obj a group object whose box is the union of the children's boxes, then reparent the children into it (a Transit mod-obj change set: parentId, frameId and both shapes lists) and verify the group and the children's parent by reading the file back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 250, "description": "Group name (1-250 characters)." },
+        "shapeIds": { "type": "array", "items": { "type": "string" }, "minItems": 2, "description": "Ids of at least two shapes that share one parent." }
+      },
+      "required": ["fileId", "name", "shapeIds"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_create_image",
+    "description": "Upload a base64 image (upload-file-media-object) and place it as a rectangle whose fill names the uploaded media object; verify the stored fill by reading the file back. The image is limited to 4 MiB decoded bytes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "pageId": { "type": "string", "description": "Optional: the page to write to (default the first page)." },
+        "frameId": { "type": "string", "description": "Optional: the frame that receives the image (default the page's root frame)." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 250, "description": "File name of the uploaded image (1-250 characters)." },
+        "data": { "type": "string", "description": "The image bytes in base64 (standard alphabet, padding allowed, whitespace ignored)." },
+        "mimeType": { "type": "string", "description": "Optional: media type of the image (default image/png)." },
+        "x": { "type": "number", "description": "Left edge in the parent frame's space." },
+        "y": { "type": "number", "description": "Top edge in the parent frame's space." },
+        "width": { "type": "number", "description": "Width, greater than zero." },
+        "height": { "type": "number", "description": "Height, greater than zero." }
+      },
+      "required": ["fileId", "name", "data", "x", "y", "width", "height"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_move_shape",
+    "description": "Reparent one shape: a Transit mod-obj change set writes the shape's parentId and frameId, removes it from the old parent's shapes list and places it in the new parent's list (at index when given); verify the stored parentId and the parent list by reading the file back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "shapeId": { "type": "string", "description": "Shape to move." },
+        "parentId": { "type": "string", "description": "New parent shape (frame, group or other container)." },
+        "index": { "type": "integer", "minimum": 0, "description": "Optional: position in the new parent's shapes list." }
+      },
+      "required": ["fileId", "shapeId", "parentId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_set_shape_rotation",
+    "description": "Set the rotation of one leaf shape in degrees (one Transit mod-obj change) and write the geometry that follows it: the rotation matrix about the box centre, its inverse, the rotated corners and their bounding box; verify the stored shape by reading the file back. A shape with children is refused.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "shapeId": { "type": "string", "description": "Shape to rotate." },
+        "rotation": { "type": "number", "description": "Rotation in degrees, clockwise in screen coordinates." }
+      },
+      "required": ["fileId", "shapeId", "rotation"],
       "additionalProperties": false
     }
   }

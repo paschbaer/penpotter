@@ -32,6 +32,7 @@ pub mod geometry;
 pub mod history;
 pub mod json_eq;
 pub mod library;
+pub mod media;
 pub mod objects;
 pub mod pages;
 pub mod place;
@@ -64,5 +65,5 @@ pub use reqwest_transport::{
 pub use rpc::PenpotCommand;
 pub use transport::{
     BodyEncoding,
-    PenpotHttp, PenpotRequest, PenpotResponse, TransportError, UnavailableTransport,
+    PenpotHttp, PenpotRequest, PenpotResponse, RawRequest, TransportError, UnavailableTransport,
 };

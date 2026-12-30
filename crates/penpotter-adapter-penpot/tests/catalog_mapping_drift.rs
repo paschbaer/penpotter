@@ -55,6 +55,10 @@ const SAMPLE_SHAPE_ID: &str = "22222222-2222-4222-8222-222222222222";
 /// delete guard, and the delete tool samples it as its page id.
 const SAMPLE_PAGE_TWO: &str = "33333333-3333-4333-8333-333333333333";
 
+/// The second leaf beside [`SAMPLE_SHAPE_ID`]: grouping needs two shapes that
+/// share one parent.
+const SAMPLE_LEAF_TWO: &str = "44000000-4444-4444-8444-444444444444";
+
 /// A readable `get-file` answer whose page id, root frame id and shape id are
 /// the samples, so the tools can run on their sampled arguments. Page one is
 /// an empty page with its root frame; the leaf is unrotated, its box differs
@@ -81,11 +85,18 @@ fn fake_file() -> Value {
         SAMPLE_ID: {
             "id": SAMPLE_ID, "type": "frame", "name": "Frame",
             "x": 10, "y": 10, "width": 10, "height": 10, "rotation": 0,
-            "shapes": [SAMPLE_SHAPE_ID],
+            "shapes": [SAMPLE_SHAPE_ID, SAMPLE_LEAF_TWO],
             "selrect": { "x": 10, "y": 10, "width": 10, "height": 10,
                          "x1": 10, "y1": 10, "x2": 20, "y2": 20 }
         },
-        SAMPLE_SHAPE_ID: leaf
+        SAMPLE_SHAPE_ID: leaf,
+        SAMPLE_LEAF_TWO: {
+            "id": SAMPLE_LEAF_TWO, "type": "rect", "name": "Second leaf",
+            "pageId": SAMPLE_ID, "parentId": SAMPLE_ID, "frameId": SAMPLE_ID,
+            "x": 30, "y": 10, "width": 10, "height": 10, "rotation": 0,
+            "selrect": { "x": 30, "y": 10, "width": 10, "height": 10,
+                         "x1": 30, "y1": 10, "x2": 40, "y2": 20 }
+        }
     } });
     let page_two = json!({ "name": "Page 2", "objects": {} });
     json!({
@@ -117,6 +128,10 @@ fn transport() -> Arc<RecordingHttp> {
 fn sample(name: &str, property: &Value) -> Value {
     if name == "shapeId" {
         return json!(SAMPLE_SHAPE_ID);
+    }
+    // A media type has a strict shape: the image tool refuses anything else.
+    if name == "mimeType" {
+        return json!("image/png");
     }
     if name.ends_with("Id") {
         return json!(SAMPLE_ID);
@@ -159,6 +174,13 @@ fn args_from_schema(entry: &Value) -> Value {
     // second, empty page instead.
     if entry["name"] == json!("penpot_delete_page") {
         args.insert("pageId".to_string(), json!(SAMPLE_PAGE_TWO));
+    }
+    // Grouping needs two shapes that share one parent: the two leaves do.
+    if entry["name"] == json!("penpot_create_group") {
+        args.insert(
+            "shapeIds".to_string(),
+            json!([SAMPLE_SHAPE_ID, SAMPLE_LEAF_TWO]),
+        );
     }
     Value::Object(args)
 }

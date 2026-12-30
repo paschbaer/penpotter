@@ -71,17 +71,27 @@ pub fn from_transport_error(error: TransportError) -> PenpotterError {
     }
 }
 
+/// Characters kept from Penpot's malli `explain` before it is truncated.
+const EXPLAIN_CHARS: usize = 400;
+
 /// Penpot errors carry `type`, `code` and an optional `hint`; anything else is
-/// reported as a truncated body excerpt.
+/// reported as a truncated body excerpt. A validation answer also carries a
+/// malli `explain` naming the failing schema path — a bounded excerpt of it is
+/// appended, so a rejected payload is diagnosable without a raw probe.
 fn penpot_message(status: u16, body: &Value) -> String {
     let kind = body.get("type").and_then(Value::as_str);
     let code = body.get("code").and_then(Value::as_str);
     let hint = body.get("hint").and_then(Value::as_str);
     if let (Some(kind), Some(code)) = (kind, code) {
-        return match hint {
+        let mut message = match hint {
             Some(hint) => format!("penpot {kind}: {code} ({hint})"),
             None => format!("penpot {kind}: {code}"),
         };
+        if let Some(explain) = body.get("explain").and_then(Value::as_str) {
+            let excerpt: String = explain.chars().take(EXPLAIN_CHARS).collect();
+            message.push_str(&format!(" — {excerpt}"));
+        }
+        return message;
     }
     let excerpt: String = body.to_string().chars().take(EXCERPT_CHARS).collect();
     format!("penpot answered HTTP {status}: {excerpt}")

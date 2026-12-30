@@ -250,25 +250,56 @@ F-P7-5 geometry schema admitted a no-op call.
   Details in `remaining-work-plan.md`; the 2026-12-29 review findings F1–F19
   were triaged there and in the session's review record.
 
+## Write tools round 2 (feature/007-write-tools, 2026-12-30)
+
+- Five more tools on the composite registry (catalog 34 -> 39):
+  `penpot_create_path` (content string, caller's box), `penpot_create_group`
+  (group add-obj + Transit reparent), `penpot_create_image` (multipart
+  `upload-file-media-object` + rect with `fill-image`), `penpot_move_shape`
+  (reparent + `index`), `penpot_set_shape_rotation` (Transit rotation +
+  `~#matrix`/`~#point`/`~#rect` geometry about the box centre).
+- `penpot_duplicate_shape` clones the whole subtree (flat `add-obj` into the
+  frame, then one Transit change set rebuilds the nesting);
+  `penpot_set_shape_fills` sends a Transit body when a stroke names a
+  keyword-typed enum (`strokeAlignment`, `strokeStyle`, `strokeCaps`);
+  `response::penpot_message` appends a bounded (400 chars) `explain` excerpt.
+- `PenpotHttp::post_raw` (default `Unavailable`, implemented by
+  `ReqwestTransport` with a hand-built multipart body) is the only port change;
+  new module `media.rs` (base64 decoder, multipart body, upload, tool).
+- Live run 2026-12-30 on the scratch file (snapshot restored afterwards):
+  every tool answered `verified: true`; findings baked into the code — a
+  reparent change needs a Transit body with `~u` codes for `parent-id`,
+  `frame-id` and the `shapes` lists (a JSON string is not a UUID to Penpot's
+  validator), the image fill's `width`/`height` must be integers, and a
+  cloned subtree must be added flat before it is nested (Penpot validates
+  referential integrity after every change). Penpot's `mov-objects` change is
+  accepted but does not reparent in this deployment.
+- Diagnostics added to `probes.rs` (`sample_shapes`, `probe_changes`,
+  `probe_media_rpcs`) and the spike (`samples`, `probe-changes`, `probe-media`,
+  `tool <name> <args-json>` dispatching any MCP tool).
+- Independent review (Review Agent sub-7ffc631b, 2026-12-30): 3 high, 7 medium
+  and 10 low/info findings; all high/medium fixed with tests — `transform-inverse`
+  kebab keyword in the rotation change, subtree clone under an external group
+  parent (group list + reachability in the verification), `~u` codes for
+  id-valued strings in the Transit `value()` (fill image id), multipart
+  header validation (name/mime) and a pre-decode size bound, the nested-parent
+  group frameId, the move container check, the leaf-only rotation guard, the
+  dead probe arm removed, README wording; lows fixed (dead code removed, test
+  renamed, encoding tests for the pure helpers, docs) and R15 tracked as
+  F-WT-12. Live re-check of the rotation after the keyword fix: verified.
+- Open follow-up: F-WT-11 (visual confirmation of the rotation convention);
+  F-WT-1..6, F-WT-9, F-WT-10 handled; F-WT-8 (`files.rs` LOC) stays.
+
 ## Next Actions
-
-0. `feature/tool-discoverability` (uncommitted on top of `8b3342d`): the
-   `initialize` answer now carries `instructions` (`wire::INSTRUCTIONS`) and
-   the catalog descriptions point at `include` and `penpot_list_library` —
-   agents that summarized "only compact projections" read the old
-   descriptions from before the 19:13 restart of the deployed instance. The
-   deployed binary `D:\Tools\penpotter\penpotter-mcp-server.exe` still needs a
-   release rebuild, a swap and a restart to carry the change.
-
-1. Live smoke of `penpot_list_library` (`penpotter-spike list-library <file-id>`)
-   and of the shape detail — this session had no network access; the
-   component-instance flag names are still unverified against a file that
-   carries components (follow-up F-SDL-3).
-2. Three follow-ups are open (`remaining-work-plan.md`: F-SDL-1, F-SDL-2,
-   F-SDL-3); the earlier entries in that file are handled.
+0. `feature/007-write-tools` is local only (not merged, not pushed): it
+   carries the first fourteen write tools and this second round. Merging
+   into `develop` (rebase) and swapping the deployed binary in
+   `D:\Tools\penpotter` are pending — ask the operator.
+1. F-WT-11: confirm the written rotation visually in the Penpot canvas
+   (the API only proves acceptance and the stored geometry).
+2. F-WT-8: `files.rs` stays above the 501-LOC budget; move the page change
+   builders out at the next change that touches the file.
 3. `arch-gate` stays `required: false` until a GitNexus index exists.
-4. `develop` is local only: `origin/develop` lags behind by two commits (push
-   pending, not requested).
 
 ## Open Questions
 

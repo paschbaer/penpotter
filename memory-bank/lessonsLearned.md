@@ -143,6 +143,17 @@ For every lesson, include:
   tools (design.penpot.app, 2026-12-30)"; `penpotter-spike probe-shapes`.
 - **Status:** Validated
 
+### Penpot validates id-valued change attributes as UUIDs — reparenting needs a Transit body
+
+- **Date:** 2026-12-30
+- **Context:** Implementing reparenting (`penpot_move_shape`) and group creation against the live deployment.
+- **Observation:** A JSON `mod-obj set` of `parentId`/`frameId` strings is refused with `assertion (invalid shape found …)` (`:app.common.schema/uuid`); the accepted `mov-objects` change (schema `parent-id` + `shapes`) returned HTTP 200 but changed neither `parentId` nor the parents' `shapes` lists. `add-obj` objects with string ids work (the shape decoder converts them), and `add-obj` registers the new object in its parent's `shapes` list.
+- **Root cause:** Penpot's JSON decoder converts ids inside a shape object (`decode_shape`) but not inside a change attribute value; `mov-objects` is a reorder change for shapes already in the container, not a reparent.
+- **Lesson:** Write reparenting as a Transit `mod-obj` change set with `~u` codes (`~:parent-id`, `~:frame-id`, `~:shapes` as an array of `~u`), plus both parents' `shapes` lists. When validation refuses a payload, the bounded `explain` excerpt in the tool error names the failing schema path.
+- **Action:** `structure::reparent_changes`, `transit::mod_obj_set_transit`; tests in `tests/structure_attrs.rs` and `tests/shape_type_tools.rs`.
+- **Evidence:** live run 2026-12-30: `penpot_move_shape` revn 163 → 164, `penpot_create_group` revn 164 → 166, both `verified: true`.
+- **Status:** Validated
+
 ## Avoid These Mistakes
 
 - **Sending `update-file` to a design file "because the ids are random".** It
@@ -161,6 +172,8 @@ For every lesson, include:
   stores those maps in camelCase and accepts kebab-case aliases, so the
   read-back must be compared in the stored form (`properties::stored_form`) or
   a successful write reports `verified: false`.
+
+- **Adding a cloned subtree directly with nested `parentId`s.** Penpot validates the file's referential integrity after every change: add the copies flat into the target frame first, then rebuild the nesting in a second Transit change set. Likewise an image fill's `fill-image` `width`/`height` are integers — a float is refused by the schema.
 
 ## Proposed Lessons
 

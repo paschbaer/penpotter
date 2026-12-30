@@ -463,3 +463,209 @@ pub fn probe_add_obj(
     }
     Ok(lines.join("\n"))
 }
+
+/// Scans a `get-file` answer for representative stored objects (read-only):
+/// how many shapes of each type the file holds, the first object of the
+/// `path`, `group`, `bool` and `image` types, the first rotated shape and the
+/// first shape whose fills name an image. Bounded per sample, so one call
+/// shows the stored layout of every shape type without dumping the file.
+pub fn sample_shapes(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    file_id: &str,
+) -> Result<String, PenpotterError> {
+    let file = get_file(http, config, file_id)?;
+    let revision = files::parse_revision(&file)?;
+    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let mut samples: Vec<(String, Value)> = Vec::new();
+    let mut rotated: Option<Value> = None;
+    let mut image_fill: Option<Value> = None;
+    let mut nodes = 0usize;
+    for summary in files::pages(&file)? {
+        let Some(page) = files::find_page(&file, &summary.id)? else {
+            continue;
+        };
+        for (_, object) in files::page_objects(page) {
+            nodes += 1;
+            let kind = object
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("?")
+                .to_string();
+            *counts.entry(kind.clone()).or_insert(0) += 1;
+            if matches!(kind.as_str(), "path" | "group" | "bool" | "image")
+                && !samples.iter().any(|(name, _)| name == &kind)
+            {
+                samples.push((kind.clone(), object.clone()));
+            }
+            if rotated.is_none()
+                && object
+                    .get("rotation")
+                    .and_then(Value::as_f64)
+                    .is_some_and(|value| value != 0.0)
+            {
+                rotated = Some(object.clone());
+            }
+            if image_fill.is_none()
+                && object
+                    .get("fills")
+                    .and_then(Value::as_array)
+                    .is_some_and(|fills| {
+                        fills.iter().any(|fill| {
+                            fill.get("fill-image").is_some() || fill.get("fillImage").is_some()
+                        })
+                    })
+            {
+                image_fill = Some(object.clone());
+            }
+        }
+    }
+    let mut lines = vec![format!(
+        "file {} revn={} vern={} shapes={nodes}",
+        revision.id, revision.revn, revision.vern
+    )];
+    let summary: Vec<String> = counts
+        .iter()
+        .map(|(kind, count)| format!("{kind}={count}"))
+        .collect();
+    lines.push(format!("types: {}", summary.join(" ")));
+    for (kind, object) in samples {
+        let text: String = object.to_string().chars().take(3000).collect();
+        lines.push(format!("sample {kind}: {text}"));
+    }
+    match rotated {
+        Some(object) => {
+            let text: String = object.to_string().chars().take(3000).collect();
+            lines.push(format!("sample rotated: {text}"));
+        }
+        None => lines.push("sample rotated: none".to_string()),
+    }
+    match image_fill {
+        Some(object) => {
+            let text: String = object.to_string().chars().take(3000).collect();
+            lines.push(format!("sample image-fill: {text}"));
+        }
+        None => lines.push("sample image-fill: none".to_string()),
+    }
+    Ok(lines.join("\n"))
+}
+
+/// Candidate changes for the change and object types the tools do not cover
+/// yet — `move-objects`, a `path` object and a `group` object — sent one at a
+/// time against a fresh revision, so Penpot's validation text names the
+/// schema a change needs. Scratch file only: an accepted candidate changes
+/// the file.
+pub fn probe_changes(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    file_id: &str,
+) -> Result<String, PenpotterError> {
+    let labels = [
+        "mov-objects parent frame id",
+        "mov-objects with index",
+        "path object, empty content",
+        "path object, string content",
+        "group object, empty shapes",
+    ];
+    let mut lines = Vec::new();
+    for label in labels {
+        let file = get_file(http, config, file_id)?;
+        let revision = files::parse_revision(&file)?;
+        let Some(shape) = files::select_shape(&file)? else {
+            return Err(PenpotterError::new(
+                penpotter_core::ErrorCode::InvalidArguments,
+                format!("file {file_id} carries no editable shape"),
+                false,
+            ));
+        };
+        let stored = files::find_shape_object(&file, &shape.id)?
+            .cloned()
+            .unwrap_or(Value::Null);
+        let parent_id = stored
+            .get("parentId")
+            .and_then(Value::as_str)
+            .unwrap_or(files::NIL_FRAME_ID)
+            .to_string();
+        let frame_id = stored
+            .get("frameId")
+            .and_then(Value::as_str)
+            .unwrap_or(files::NIL_FRAME_ID)
+            .to_string();
+        let page_id = shape.page_id.clone();
+        let session_id = files::new_session_id()?;
+        let new_id = files::new_uuid()?;
+        let geometry_object = |id: &str, kind: &str| -> Value {
+            json!({
+                "id": id, "type": kind, "name": format!("penpotter probe {kind}"),
+                "pageId": page_id, "parentId": frame_id, "frameId": frame_id,
+                "x": 10.0, "y": 10.0, "width": 40.0, "height": 30.0, "rotation": 0,
+                "selrect": { "x": 10.0, "y": 10.0, "width": 40.0, "height": 30.0,
+                             "x1": 10.0, "y1": 10.0, "x2": 50.0, "y2": 40.0 },
+                "points": [ { "x": 10.0, "y": 10.0 }, { "x": 50.0, "y": 10.0 },
+                            { "x": 50.0, "y": 40.0 }, { "x": 10.0, "y": 40.0 } ],
+                "transform": { "a": 1, "b": 0, "c": 0, "d": 1, "e": 0, "f": 0 },
+                "transformInverse": { "a": 1, "b": 0, "c": 0, "d": 1, "e": 0, "f": 0 }
+            })
+        };
+        let changes: Vec<Value> = match label {
+            "mov-objects parent frame id" => vec![json!({
+                "type": "mov-objects", "page-id": page_id,
+                "objects": [{ "id": shape.id, "parent-id": parent_id, "frame-id": frame_id }]
+            })],
+            "mov-objects with index" => vec![json!({
+                "type": "mov-objects", "page-id": page_id,
+                "objects": [{
+                    "id": shape.id, "parent-id": parent_id, "frame-id": frame_id, "index": 0
+                }]
+            })],
+            "path object, empty content" => {
+                let mut object = geometry_object(&new_id, "path");
+                object["content"] = json!([]);
+                vec![files::add_obj(&new_id, &page_id, &frame_id, object)]
+            }
+            "path object, string content" => {
+                let mut object = geometry_object(&new_id, "path");
+                object["content"] = json!("M 10 10 L 50 10 L 50 40 Z");
+                vec![files::add_obj(&new_id, &page_id, &frame_id, object)]
+            }
+            _ => {
+                let mut object = geometry_object(&new_id, "group");
+                object["shapes"] = json!([]);
+                vec![files::add_obj(&new_id, &page_id, &frame_id, object)]
+            }
+        };
+        let body = files::update_file_body(
+            file_id,
+            &session_id,
+            revision.revn,
+            revision.vern,
+            &changes,
+        );
+        let (status, answer) = send_raw(http, config, "update-file", body)?;
+        let text: String = answer.to_string().chars().take(3000).collect();
+        lines.push(format!("{label} -> HTTP {status} {text}"));
+    }
+    Ok(lines.join("\n"))
+}
+
+/// Sends an empty body to candidate media RPC names on both path prefixes,
+/// so the instance tells which of them exist and which parameters they name
+/// as missing. No call can upload anything without a body.
+pub fn probe_media_rpcs(http: &dyn PenpotHttp, config: &PenpotConfig) -> String {
+    const NAMES: &[&str] = &["upload-file-media-object"];
+    let legacy = config.clone().with_path_prefix(crate::config::LEGACY_PATH_PREFIX);
+    let mut lines = Vec::new();
+    for (label, cfg) in [("command", config), ("legacy", &legacy)] {
+        for rpc in NAMES {
+            match send_raw(http, cfg, rpc, json!({})) {
+                Ok((status, body)) => {
+                    let text: String = body.to_string().chars().take(2500).collect();
+                    lines.push(format!("{label} {rpc} -> HTTP {status} {text}"));
+                }
+                Err(error) => lines.push(format!("{label} {rpc} -> {}", error.text())),
+            }
+        }
+    }
+    lines.join("\n")
+}
+

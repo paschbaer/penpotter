@@ -2,12 +2,12 @@
 
 penpotter is a Model Context Protocol (MCP) server that drives **Penpot** through
 its REST/RPC API alone — no browser, no Penpot plugin, no Penpot MCP bridge. It
-exposes 34 tools: the 12 main-API RPCs (teams, projects, files), six semantic
+exposes 39 tools: the 12 main-API RPCs (teams, projects, files), six semantic
 shape tools that read and edit designs through Penpot's change protocol
-(`get-file` → `update-file` → read-back), fourteen write tools on the same
-protocol (text, pages, shape types, properties, duplication, snapshot restore
-and a generic attribute write), the library reader `penpot_list_library` and
-the identity tool `penpotter_info`.
+(`get-file` → `update-file` → read-back), nineteen write tools on the same
+protocol (text, pages, shape types, media, properties, structure, snapshot
+restore and a generic attribute write), the library reader `penpot_list_library`
+and the identity tool `penpotter_info`.
 
 MCP is served over **stdio** (default), **streamable HTTP** and the legacy
 **HTTP+SSE** transport; the tool surface is a frozen catalog embedded at compile
@@ -302,9 +302,14 @@ catalog file, an out-of-range `PORT` or a failing `bind`.
 | `penpot_duplicate_page` | `get-file` → `update-file` (`add-page` + cloned `add-obj`) → `get-file` | `fileId`, `pageId` (required), `name` (optional) |
 | `penpot_create_frame` | `get-file` → `update-file` (`add-obj`) → `get-file` | `fileId`, `name`, `x`, `y`, `width`, `height` (required), `pageId`, `frameId` (optional) |
 | `penpot_create_ellipse` | `get-file` → `update-file` (`add-obj`) → `get-file` | `fileId`, `name`, `x`, `y`, `width`, `height` (required), `pageId`, `frameId` (optional) |
+| `penpot_create_path` | `get-file` → `update-file` (`add-obj`, type `path`) → `get-file` | `fileId`, `name`, `path`, `x`, `y`, `width`, `height` (required), `pageId`, `frameId` (optional) |
+| `penpot_create_group` | `get-file` → `update-file` (`add-obj` group) → reparent (`mod-obj`, Transit) → `get-file` | `fileId`, `name`, `shapeIds` (required, at least two shapes of one parent) |
+| `penpot_create_image` | `get-file` → `upload-file-media-object` (multipart) → `update-file` (`add-obj` with an image fill) → `get-file` | `fileId`, `name`, `data` (base64), `x`, `y`, `width`, `height` (required), `mimeType`, `pageId`, `frameId` (optional) |
+| `penpot_move_shape` | `get-file` → `update-file` (`mod-obj` sets, Transit) → `get-file` | `fileId`, `shapeId`, `parentId` (required), `index` (optional) |
+| `penpot_set_shape_rotation` | `get-file` → `update-file` (`mod-obj`, Transit) → `get-file` | `fileId`, `shapeId`, `rotation` (required, degrees) |
 | `penpot_set_shape_fills` | `get-file` → `update-file` (`mod-obj` set `fills`/`strokes`) → `get-file` | `fileId`, `shapeId` (required), `fills`, `strokes` (optional, at least one list of fill/stroke maps; `[]` clears) |
 | `penpot_set_shape_properties` | `get-file` → `update-file` (`mod-obj`) → `get-file` | `fileId`, `shapeId` (required) plus at least one of `opacity` (0–1), `hidden`, `locked`, `blendMode` |
-| `penpot_duplicate_shape` | `get-file` → `update-file` (`add-obj`) → `get-file` | `fileId`, `shapeId` (required), `name` (optional) |
+| `penpot_duplicate_shape` | `get-file` → `update-file` (one `add-obj` per object; a subtree adds a Transit nesting step) → `get-file` | `fileId`, `shapeId` (required), `name` (optional; the copy of the root shape) |
 | `penpot_restore_snapshot` | `get-file` → `restore-file-snapshot` → `get-file` | `fileId`, `snapshotId` (required) |
 | `penpot_set_shape_attr` | `get-file` → `update-file` (`mod-obj` set) → `get-file` | `fileId`, `shapeId`, `attr`, `value` (required) |
 
@@ -416,15 +421,52 @@ answer carrying `verified`, `revnBefore` and `revnAfter`.
   and a call that names no property. Fill and stroke maps are passed through as
   given and compared in Penpot's stored form (camelCase: `fillColor`,
   `strokeOpacity`), so a kebab-case alias (`fill-color`) that Penpot accepts
-  still verifies. One limitation: a stroke that names `strokeAlignment` is
-  refused by Penpot with `assertion (invalid shape found …)` — the alignment is
-  a keyword there, which only a Transit-encoded body carries; a stroke without
-  the key writes fine.
-- **Structure** — `penpot_duplicate_shape` copies one leaf shape with a fresh
-  id (`add-obj`) and the name `"<name> copy"` by default; the page's root frame
-  and a shape with children are refused. "Batch" is how the tools above already write: one change with
-  several `set` operations, or several `add-obj` changes (page duplicate) —
-  there is no raw multi-change tool.
+  still verifies. A stroke or fill that names a keyword-typed enum
+  (`strokeAlignment`, `strokeStyle`, `strokeCaps`) is sent as a Transit body —
+  Penpot types those values as keywords (`:inner`), which a JSON body cannot
+  carry. The enum list is a fixed allowlist: another keyword-typed fill or
+  stroke value would still take the JSON path and be refused upstream (tracked
+  as a follow-up).
+- **Shape types (path, group)** — `penpot_create_path` sends the path as a
+  content string in Penpot's SVG path syntax (absolute page coordinates);
+  Penpot parses it and stores the normalized form, so the read-back checks the
+  type, the box and a non-empty stored content. `penpot_create_group` adds a
+  group object whose box is the union of the children's boxes and reparents the
+  children into it — their `parentId`/`frameId`, the group's `shapes` list and
+  the old parent's list — in one Transit change set; the children must share
+  one parent.
+- **Media** — `penpot_create_image` decodes the base64 image (standard or
+  url-safe alphabet, whitespace ignored, at most 4 MiB), uploads it through
+  `upload-file-media-object` (a `multipart/form-data` body: `file-id`,
+  `is-local`, `name` and the file part `content`) and adds a rectangle whose
+  single fill names the uploaded media object (`fill-image` with the media id,
+  name, size, media type and `keep-aspect-ratio`). The image upload runs before
+  the `update-file`: a failure afterwards leaves the uploaded media object
+  behind in the file (no rollback) — acceptable, the media is unreferenced.
+- **Structure** — `penpot_duplicate_shape` copies the shape and its whole
+  subtree: one `add-obj` per object, parents before their children, every id
+  fresh and `parentId`/`frameId`/`shapes` remapped; the copy of the root shape
+  carries `name` (default `"<name> copy"`). `penpot_move_shape` reparents one
+  shape and, with `index`, places it at that position of the new parent's
+  `shapes` list: the shape's `parentId`/`frameId`, the old parent's list without
+  the shape and the new parent's list are written explicitly in one Transit
+  change set (Penpot's `mod-obj` sets only what it names and validates every
+  id-valued attribute as a UUID, so the change carries `~u` codes). The page's
+  root frame is refused as the shape to move; a shape cannot become its own
+  parent, a descendant of the shape is refused as the new parent and the new
+  parent must be a frame, group or bool (moving a shape to the page's root
+  frame is the "send to top level" move). "Batch"
+  is how the tools above already write: one change with several `set`
+  operations, or several `add-obj` changes — there is no raw multi-change
+  tool.
+- **Rotation** — `penpot_set_shape_rotation` writes the angle together with
+  the geometry that follows it in one Transit change: the rotation matrix
+  about the box centre, its inverse, the rotated corners and their bounding box
+  (Penpot recomputes none of them on a `mod-obj`). The convention is the SVG
+  matrix layout `x' = a·x + c·y + e`, `y' = b·x + d·y + f`, positive degrees
+  clockwise in screen coordinates. Only a leaf shape can be rotated: a
+  container's children would keep stale geometry, so a shape with children is
+  refused.
 - **History** — `penpot_restore_snapshot` sends `restore-file-snapshot` and
   reports the revision, page count and shape count before and after plus
   `verified` — which only means the revision moved forward, not that the
@@ -438,17 +480,20 @@ answer carrying `verified`, `revnBefore` and `revnAfter`.
   `height`) leaves `selrect` and `points` stale, and moving a shape by setting
   `parentId`/`frameId` does not repair the parents' `shapes` lists.
 
-Not covered yet (tracked follow-ups in `memory-bank/remaining-work-plan.md`):
-path and image creation (a path needs Penpot's path-content model, an image the
-media upload RPC), group creation, a rotation write (the transform-matrix
-convention), reparenting and z-order (the `move-objects` change) and subtree
-cloning. The new change payloads — the page changes, the text content tree and
-the duplicate clones — have not been exercised against a live Penpot instance
-yet.
+The live run against the deployment (2026-12-30, scratch file, snapshot restored
+afterwards) exercised every tool of this round: path, group, image (multipart
+upload), rotation, move, subtree clone, stroke alignment and the snapshot
+restore — all answered `verified: true`. Two payload lessons are baked in: a
+reparenting change must write `parentId`/`frameId` and both `shapes` lists in a
+Transit body (a JSON string is not a UUID to Penpot's validator), and a cloned
+subtree is added flat into its frame first and nested in a second Transit step
+(Penpot validates the file's referential integrity after every change). A
+visual confirmation of a written rotation in the Penpot renderer is not
+available through the API.
 
 The frozen catalog lives in `test-fixtures/tool-catalog.json` and is the same
 file the server embeds at compile time (`registration::CATALOG_JSON`), so the
-served `tools/list` projection *is* the published fixture (34 tools). Tests
+served `tools/list` projection *is* the published fixture (39 tools). Tests
 assert that the served projection equals the fixture, that the catalog names
 equal `PenpotCommand::ALL` plus `penpotter_info` plus every module of the
 composite registry (`registry::tool_names`), and that every advertised

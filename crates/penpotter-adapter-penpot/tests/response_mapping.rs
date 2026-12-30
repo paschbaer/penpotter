@@ -68,6 +68,39 @@ fn a_penpot_error_body_is_projected_into_the_message() {
 }
 
 #[test]
+fn a_validation_error_carries_a_bounded_explain_excerpt() {
+    let explain = format!("Errors:\n[{{:path [:changes 0 :mov-objects :parent-id]}}] {}", "x".repeat(1000));
+    let body = json!({
+        "type": "validation",
+        "code": "params-validation",
+        "hint": "invalid params for update-file (parent-id)",
+        "explain": explain
+    });
+
+    let error = error_for_status(400, &body);
+
+    assert!(
+        error
+            .message
+            .contains("penpot validation: params-validation (invalid params for update-file (parent-id))"),
+        "{}",
+        error.message
+    );
+    assert!(error.message.contains(":mov-objects"), "{}", error.message);
+    let marker = error.message.find("Errors:").expect("explain excerpt is present");
+    let rest: Vec<char> = error.message[marker..].chars().collect();
+    assert!(rest.len() <= 400, "the explain excerpt is bounded, got {}", rest.len());
+    assert!(rest.contains(&'x'), "the excerpt keeps the explain text");
+}
+
+#[test]
+fn a_validation_error_without_explain_keeps_its_message() {
+    let body = json!({"type": "validation", "code": "params-validation", "hint": "h"});
+    let error = error_for_status(400, &body);
+    assert_eq!(error.message, "penpot validation: params-validation (h)");
+}
+
+#[test]
 fn a_large_error_body_is_truncated() {
     let body = json!({"detail": "x".repeat(2000)});
     let http = Arc::new(RecordingHttp::status(500, body));

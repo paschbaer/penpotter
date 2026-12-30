@@ -21,6 +21,16 @@ build green (`target/release/penpotter-mcp-server.exe`).
 
 ## Completed
 
+- [x] Write tools round 2 on `feature/007-write-tools` (2026-12-30):
+      `penpot_create_path`, `penpot_create_group`, `penpot_create_image`
+      (multipart `upload-file-media-object` through the new
+      `PenpotHttp::post_raw`), `penpot_move_shape`,
+      `penpot_set_shape_rotation`; subtree clone in
+      `penpot_duplicate_shape`; stroke alignment through a Transit body;
+      bounded malli `explain` excerpt in upstream errors. Catalog 34 -> 39,
+      tests green, clippy clean; live-verified on the scratch file
+      (snapshot restored). Deferred: F-WT-11 (visual rotation check).
+
 - [x] Repository baseline, `main`/`develop` branch layout,
       `tools/cargo-low.cmd`, `.gitignore`.
 - [x] P1 scaffold: `penpotter-core` ports, `penpotter-mcp-server` transports

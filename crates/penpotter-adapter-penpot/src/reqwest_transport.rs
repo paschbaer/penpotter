@@ -27,7 +27,7 @@ use reqwest::header::{HeaderValue, ACCEPT, AUTHORIZATION, CONTENT_TYPE};
 use reqwest::redirect::Policy;
 use serde_json::Value;
 
-use crate::transport::{PenpotHttp, PenpotRequest, PenpotResponse, TransportError};
+use crate::transport::{PenpotHttp, PenpotRequest, PenpotResponse, RawRequest, TransportError};
 
 /// Timeout applied when the caller does not configure one.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -108,6 +108,34 @@ impl PenpotHttp for ReqwestTransport {
             .header(CONTENT_TYPE, request.encoding.content_type())
             .header(ACCEPT, request.accept.content_type())
             .body(request.body.to_string())
+            .send()
+            .map_err(|error| classify(&error))?;
+        let status = response.status().as_u16();
+        let bytes = read_capped(response)?;
+        let text = String::from_utf8_lossy(&bytes);
+        let body = decode_body(status, &text)?;
+        Ok(PenpotResponse { status, body })
+    }
+
+    /// Sends one raw body (the multipart upload) and decodes the JSON answer.
+    fn post_raw(&self, request: &RawRequest) -> Result<PenpotResponse, TransportError> {
+        let authorization = HeaderValue::from_str(&format!("Token {}", request.token))
+            .map_err(|_| {
+                TransportError::Protocol(
+                    "access token is not a valid HTTP header value".to_string(),
+                )
+            })?;
+        let content_type = HeaderValue::from_str(&request.content_type).map_err(|_| {
+            TransportError::Protocol("request content type is not a valid header value".to_string())
+        })?;
+        let response = self
+            .client
+            .post(&request.url)
+            .header(AUTHORIZATION, authorization)
+            .header(CLIENT_HEADER, CLIENT_NAME)
+            .header(CONTENT_TYPE, content_type)
+            .header(ACCEPT, "application/json")
+            .body(request.body.clone())
             .send()
             .map_err(|error| classify(&error))?;
         let status = response.status().as_u16();

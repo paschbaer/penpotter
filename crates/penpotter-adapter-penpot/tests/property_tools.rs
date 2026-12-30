@@ -5,7 +5,7 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
-use penpotter_adapter_penpot::{PenpotRequest, PenpotResponse};
+use penpotter_adapter_penpot::{BodyEncoding, PenpotRequest, PenpotResponse};
 use penpotter_core::ToolDispatcher;
 use serde_json::{json, Value};
 
@@ -401,4 +401,127 @@ fn set_shape_properties_treats_an_integer_and_a_float_as_the_same_value() {
         json!(true),
         "stored 1 equals sent 1.0"
     );
+}
+
+/// A stroke that names an alignment is sent as a Transit change: the alignment
+/// is a Penpot keyword (`:inner`), which a JSON body cannot express.
+#[test]
+fn set_shape_fills_sends_a_stroke_alignment_as_a_transit_keyword() {
+    let state = Arc::new(Mutex::new((12u64, false)));
+    let responder = Arc::clone(&state);
+    let http = Arc::new(RecordingHttp::new(move |request: &PenpotRequest| {
+        let mut state = responder.lock().expect("state");
+        if request.url.ends_with("/get-file") {
+            let strokes = if state.1 {
+                json!([{ "strokeColor": "#000000", "strokeAlignment": "inner", "strokeWidth": 2 }])
+            } else {
+                json!([{ "strokeColor": "#111111" }])
+            };
+            return Ok(PenpotResponse {
+                status: 200,
+                body: json!({
+                    "id": FILE_ID,
+                    "revn": state.0,
+                    "vern": 3,
+                    "data": { "pagesIndex": { PAGE_ID: { "name": "Page 1", "objects": {
+                        ROOT_ID: { "id": ROOT_ID, "type": "frame", "name": "Root Frame", "shapes": [RECT_ID] },
+                        RECT_ID: {
+                            "id": RECT_ID, "type": "rect", "name": "Rectangle",
+                            "pageId": PAGE_ID, "parentId": ROOT_ID, "frameId": ROOT_ID,
+                            "x": 10, "y": 20, "width": 30, "height": 40, "rotation": 0,
+                            "strokes": strokes
+                        }
+                    } } } }
+                }),
+            });
+        }
+        assert_eq!(
+            request.encoding,
+            BodyEncoding::Transit,
+            "the alignment needs a Transit body"
+        );
+        state.1 = true;
+        state.0 += 1;
+        Ok(PenpotResponse {
+            status: 200,
+            body: json!({ "revn": state.0 }),
+        })
+    }));
+
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_set_shape_fills",
+        &json!({
+            "fileId": FILE_ID, "shapeId": RECT_ID,
+            "strokes": [{ "stroke-color": "#000000", "stroke-alignment": "inner", "stroke-width": 2 }]
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    assert_eq!(payload(&result)["verified"], json!(true));
+
+    let text = http.calls()[1].body.to_string();
+    assert!(text.contains("\"~:strokes\""), "{text}");
+    assert!(text.contains("\"~:stroke-alignment\""), "{text}");
+    assert!(text.contains("\"~:inner\""), "alignment is a keyword: {text}");
+}
+/// A Transit fills change keeps the UUID of an image fill as a `~u` code:
+/// Penpot validates an id as a UUID, so a plain string would be refused.
+#[test]
+fn set_shape_fills_encodes_an_image_fill_id_as_a_transit_uuid() {
+    const MEDIA_ID: &str = "88888888-8888-4888-8888-888888888888";
+    let state = Arc::new(Mutex::new((12u64, false)));
+    let responder = Arc::clone(&state);
+    let http = Arc::new(RecordingHttp::new(move |request: &PenpotRequest| {
+        let mut state = responder.lock().expect("state");
+        if request.url.ends_with("/get-file") {
+            let fills = if state.1 {
+                json!([{ "fillImage": { "id": MEDIA_ID, "name": "a.png", "width": 1, "height": 1, "mtype": "image/png" }, "fillOpacity": 1 }])
+            } else {
+                json!([])
+            };
+            let strokes = if state.1 {
+                json!([{ "strokeColor": "#000000", "strokeAlignment": "inner" }])
+            } else {
+                json!([])
+            };
+            return Ok(PenpotResponse {
+                status: 200,
+                body: json!({
+                    "id": FILE_ID, "revn": state.0, "vern": 3,
+                    "data": { "pagesIndex": { PAGE_ID: { "name": "Page 1", "objects": {
+                        ROOT_ID: { "id": ROOT_ID, "type": "frame", "name": "Root Frame", "shapes": [RECT_ID] },
+                        RECT_ID: {
+                            "id": RECT_ID, "type": "rect", "name": "Rectangle",
+                            "pageId": PAGE_ID, "parentId": ROOT_ID, "frameId": ROOT_ID,
+                            "x": 10, "y": 20, "width": 30, "height": 40, "rotation": 0,
+                            "fills": fills,
+                            "strokes": strokes
+                        }
+                    } } } }
+                }),
+            });
+        }
+        state.1 = true;
+        state.0 += 1;
+        Ok(PenpotResponse {
+            status: 200,
+            body: json!({ "revn": state.0 }),
+        })
+    }));
+
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_set_shape_fills",
+        &json!({
+            "fileId": FILE_ID, "shapeId": RECT_ID,
+            "fills": [{ "fill-image": { "id": MEDIA_ID, "name": "a.png", "width": 1, "height": 1, "mtype": "image/png" }, "fill-opacity": 1 }],
+            "strokes": [{ "stroke-color": "#000000", "stroke-alignment": "inner" }]
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    assert_eq!(payload(&result)["verified"], json!(true));
+    let text = http.calls()[1].body.to_string();
+    assert!(text.contains(&format!("\"~u{MEDIA_ID}\"")), "{text}");
 }

@@ -195,3 +195,155 @@ pub fn box_value(shape: &Value) -> Value {
         "selrect": shape.get("selrect"),
     })
 }
+
+/// A rotation matrix in the SVG layout Penpot stores (`x' = a·x + c·y + e`,
+/// `y' = b·x + d·y + f`), rotating `rect` about the centre of its box. The
+/// matrix is translation-relative: an unrotated shape carries the identity at
+/// every position.
+pub fn rotation_matrix(rect: RectBox, degrees: f64) -> [f64; 6] {
+    let radians = degrees.to_radians();
+    let (sin, cos) = radians.sin_cos();
+    let cx = rect.x + rect.width / 2.0;
+    let cy = rect.y + rect.height / 2.0;
+    let (a, b, c, d) = (cos, sin, -sin, cos);
+    let e = cx - a * cx - c * cy;
+    let f = cy - b * cx - d * cy;
+    [a, b, c, d, e, f]
+}
+
+/// The inverse of an affine matrix; `None` for a singular matrix.
+pub fn inverse_matrix(matrix: [f64; 6]) -> Option<[f64; 6]> {
+    let [a, b, c, d, e, f] = matrix;
+    let det = a * d - b * c;
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    let (ia, ib, ic, id) = (d / det, -b / det, -c / det, a / det);
+    Some([ia, ib, ic, id, -(ia * e + ic * f), -(ib * e + id * f)])
+}
+
+/// The four corners of `rect` after the matrix, clockwise from top-left.
+pub fn transformed_points(rect: RectBox, matrix: [f64; 6]) -> [(f64, f64); 4] {
+    let [a, b, c, d, e, f] = matrix;
+    let apply = |x: f64, y: f64| (a * x + c * y + e, b * x + d * y + f);
+    [
+        apply(rect.x, rect.y),
+        apply(rect.x + rect.width, rect.y),
+        apply(rect.x + rect.width, rect.y + rect.height),
+        apply(rect.x, rect.y + rect.height),
+    ]
+}
+
+/// The axis-aligned bounding box of four corners.
+pub fn bounding_box(points: &[(f64, f64); 4]) -> RectBox {
+    let minx = points.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
+    let maxx = points.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
+    let miny = points.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
+    let maxy = points.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
+    RectBox {
+        x: minx,
+        y: miny,
+        width: maxx - minx,
+        height: maxy - miny,
+    }
+}
+
+/// The Transit-encoded `mod-obj` change that writes `degrees` as the rotation
+/// of the shape together with the geometry that follows it: the rotation
+/// matrix about the box centre, its inverse, the rotated corners and their
+/// bounding box as the selection rectangle. Penpot recomputes none of them,
+/// so the change carries all of them.
+pub fn rotation_change(page_id: &str, shape_id: &str, rect: RectBox, degrees: f64) -> Value {
+    let set = |attr: &str, val: Value| {
+        transit::map(&[
+            ("type", transit::keyword("set")),
+            ("attr", transit::keyword(attr)),
+            ("val", val),
+        ])
+    };
+    let matrix = rotation_matrix(rect, degrees);
+    let inverse = inverse_matrix(matrix).unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    let corners = transformed_points(rect, matrix);
+    let bounds = bounding_box(&corners);
+    let points = Value::Array(
+        corners
+            .iter()
+            .map(|(x, y)| transit::point_record(*x, *y))
+            .collect(),
+    );
+    let matrix_record = |m: [f64; 6]| transit::matrix_record(m[0], m[1], m[2], m[3], m[4], m[5]);
+    let operations = Value::Array(vec![
+        set("rotation", json!(degrees)),
+        set("selrect", transit::rect_record(bounds)),
+        set("points", points),
+        set("transform", matrix_record(matrix)),
+        set("transform-inverse", matrix_record(inverse)),
+    ]);
+    transit::map(&[
+        ("type", transit::keyword("mod-obj")),
+        ("id", transit::uuid(shape_id)),
+        ("page-id", transit::uuid(page_id)),
+        ("operations", operations),
+    ])
+}
+
+/// The six numbers of a stored matrix value; `None` when a key is missing or
+/// not a number.
+fn matrix_of(value: Option<&Value>) -> Option<[f64; 6]> {
+    let value = value?;
+    let mut out = [0.0; 6];
+    for (slot, key) in out.iter_mut().zip(["a", "b", "c", "d", "e", "f"]) {
+        *slot = value.get(key).and_then(Value::as_f64)?;
+    }
+    Some(out)
+}
+
+/// Whether the stored shape carries exactly this rotation and the geometry
+/// that follows it (matrix, inverse, the corners and their bounding box).
+pub fn rotation_matches(shape: &Value, rect: RectBox, degrees: f64) -> bool {
+    let close = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    let matrix = rotation_matrix(rect, degrees);
+    let Some(inverse) = inverse_matrix(matrix) else {
+        return false;
+    };
+    let corners = transformed_points(rect, matrix);
+    let bounds = bounding_box(&corners);
+    let same_matrix = |found: Option<&Value>, wanted: [f64; 6]| {
+        matrix_of(found).is_some_and(|found| found.iter().zip(wanted).all(|(a, b)| close(*a, b)))
+    };
+    let rotation_ok = shape
+        .get("rotation")
+        .and_then(Value::as_f64)
+        .is_some_and(|found| close(found, degrees));
+    let matrix_ok = same_matrix(shape.get("transform"), matrix);
+    let inverse_ok = same_matrix(shape.get("transformInverse"), inverse);
+    let points_ok = shape
+        .get("points")
+        .and_then(Value::as_array)
+        .is_some_and(|points| {
+            points.len() == 4
+                && points.iter().zip(corners).all(|(point, (px, py))| {
+                    point.get("x").and_then(Value::as_f64).is_some_and(|x| close(x, px))
+                        && point.get("y").and_then(Value::as_f64).is_some_and(|y| close(y, py))
+                })
+        });
+    let selrect = shape.get("selrect");
+    let field = |key: &str| {
+        selrect
+            .and_then(|value| value.get(key))
+            .and_then(Value::as_f64)
+    };
+    let selrect_ok = [
+        (field("x"), bounds.x),
+        (field("y"), bounds.y),
+        (field("width"), bounds.width),
+        (field("height"), bounds.height),
+        (field("x1"), bounds.x),
+        (field("y1"), bounds.y),
+        (field("x2"), bounds.x + bounds.width),
+        (field("y2"), bounds.y + bounds.height),
+    ]
+    .iter()
+    .all(|(found, wanted)| found.is_some_and(|value| close(value, *wanted)));
+    rotation_ok && matrix_ok && inverse_ok && points_ok && selrect_ok
+}

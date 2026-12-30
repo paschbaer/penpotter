@@ -9,7 +9,9 @@ use serde_json::Value;
 
 use crate::config::PenpotConfig;
 use crate::transport::PenpotHttp;
-use crate::{attrs, library, pages, properties, shape_types, shapes, snapshot, structure, text};
+use crate::{
+    attrs, library, media, pages, properties, shape_types, shapes, snapshot, structure, text,
+};
 
 /// One composite module: its tool names and the function that runs them.
 pub struct CompositeModule {
@@ -18,7 +20,7 @@ pub struct CompositeModule {
 }
 
 /// Every composite module, in catalog order.
-pub const MODULES: [CompositeModule; 9] = [
+pub const MODULES: [CompositeModule; 10] = [
     CompositeModule {
         tools: &shapes::TOOL_NAMES,
         call: shapes::call,
@@ -54,6 +56,10 @@ pub const MODULES: [CompositeModule; 9] = [
     CompositeModule {
         tools: &attrs::TOOL_NAMES,
         call: attrs::call,
+    },
+    CompositeModule {
+        tools: &media::TOOL_NAMES,
+        call: media::call,
     },
 ];
 
