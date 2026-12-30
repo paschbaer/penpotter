@@ -166,6 +166,39 @@ previewed and restored.
   a `TaggedValue` and fail. A Transit body with `~#rect`/`~#point` is accepted
   (HTTP 200) and the read-back matches (revn 79 → 83, `verified: true`).
 
+## Live verification of the write tools (design.penpot.app, 2026-12-30)
+
+- Instance: the 34-tool debug build (`target/debug/penpotter-mcp-server.exe`),
+  started over stdio and over HTTP on `127.0.0.1:3005` (3004 is the deployed
+  instance `D:\Tools\penpotter`, an older build). Target: the scratch file
+  `e7772416-37f3-8062-8009-2ab389d33b24` (revn 100 → 141, restored to snapshot
+  `48990264-9594-81a5-8009-2d5444938751` afterwards: 2099 shapes, 4 pages).
+- `tools/list` answers 34 tools and the `initialize` instructions name the new
+  write surface; `penpotter_info` and `penpot_get_teams` answer live.
+- Verified live with `verified: true`: `penpot_create_frame`,
+  `penpot_create_text`, `penpot_set_shape_text`, `penpot_set_shape_typography`,
+  `penpot_create_page`, `penpot_rename_page`, `penpot_duplicate_page` (2 shapes
+  cloned), `penpot_delete_page` (recursive), `penpot_duplicate_shape`,
+  `penpot_set_shape_properties` (opacity/hidden/locked), `penpot_set_shape_attr`
+  (blendMode), `penpot_restore_snapshot`, `penpot_set_shape_fills` (fills
+  `fillColor`/`fillOpacity`; strokes `strokeColor`/`strokeWidth`/`strokeOpacity`).
+- Defect 1 (fixed): `penpot_create_ellipse` sent `type: ellipse`; Penpot's shape
+  schema has no `ellipse` branch (the malli `explain` lists `bool, circle,
+  frame, group, image, path, rect, svg-raw, text`) and answered
+  `params-validation (invalid params for update-file (obj))`. The stored type of
+  an ellipse is `circle`; `objects.rs`, `shape_types.rs` and the catalog
+  description now send `circle`, live re-run verified (revn 131 → 132).
+- Defect 2 (fixed): `penpot_set_shape_fills` reported `verified: false` when the
+  caller sent the kebab-case alias `fill-color` (Penpot accepted it and stored
+  `fillColor`). The read-back compares both sides in the stored camelCase form
+  (`properties::stored_form`), pinned by
+  `set_shape_fills_verifies_a_kebab_case_alias_of_a_stored_camel_case_map`.
+- Limitation (F-WT-9): a stroke map that names `strokeAlignment` is refused by
+  Penpot with `assertion (invalid shape found …)` — the alignment is a keyword
+  that only a Transit-encoded body carries.
+- Penpot's validation answer carries a malli `explain` that the tool error drops
+  (F-WT-10); the probe had to print the raw answer body to read it.
+
 ## Recent Decisions
 
 - 2026-12-29: shape detail and library metadata are opt-in (option A + C of

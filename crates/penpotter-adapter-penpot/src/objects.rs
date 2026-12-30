@@ -51,8 +51,12 @@ pub fn rect_object(
     })
 }
 
-/// An ellipse object map for `add-obj`: the rectangle object with type
-/// `ellipse` — Penpot stores an ellipse through the same box attributes.
+/// An ellipse object map for `add-obj`: the rectangle object with Penpot's
+/// shape type `circle`. Penpot's shape schema names the ellipse type
+/// `circle` — an object with `type: ellipse` is refused with
+/// `params-validation`, the schema has no such branch (checked live against
+/// the deployment) — and it stores the shape through the same box attributes
+/// as a rectangle.
 pub fn ellipse_object(
     id: &str,
     page_id: &str,
@@ -61,7 +65,7 @@ pub fn ellipse_object(
     rect: RectBox,
 ) -> Value {
     let mut object = rect_object(id, page_id, frame_id, name, rect);
-    object["type"] = json!("ellipse");
+    object["type"] = json!("circle");
     object
 }
 

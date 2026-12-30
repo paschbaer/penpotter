@@ -580,7 +580,7 @@
   },
   {
     "name": "penpot_create_ellipse",
-    "description": "Create an ellipse (add-obj with type ellipse) in a page frame and verify it by reading the file back.",
+    "description": "Create an ellipse (add-obj with type circle, Penpot's shape type for an ellipse) in a page frame and verify it by reading the file back.",
     "inputSchema": {
       "type": "object",
       "properties": {

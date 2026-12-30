@@ -280,3 +280,13 @@ history (snapshot revn 62).
   removed), V5 (`json_eq::json_equal` shared by attrs and properties), V6
   (root-frame guard resolves through `files::root_frame_id`), V7 (`args.invalid`
   for page clone errors); V8 accepted. Tests green, clippy clean.
+- 2026-12-30 (live verification of the write tools, F-WT-7): ran the 34-tool
+  build against the scratch file `e7772416-…` over stdio and streamable HTTP;
+  thirteen tools verified live, two defects fixed and re-verified -
+  `penpot_create_ellipse` now sends Penpot's shape type `circle` (an `ellipse`
+  object is refused with `params-validation`; the malli `explain` lists the
+  allowed types), and `penpot_set_shape_fills` compares the read-back in
+  Penpot's stored camelCase form so a kebab-case fill alias verifies. New
+  follow-ups F-WT-9 (stroke `strokeAlignment` needs a Transit keyword) and
+  F-WT-10 (surface the malli `explain` in the error). Scratch file restored to
+  snapshot `48990264-…`. Tests green, clippy clean.

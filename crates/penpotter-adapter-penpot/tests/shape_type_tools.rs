@@ -111,7 +111,7 @@ fn create_frame_sends_add_obj_with_type_frame_and_verifies_it() {
 }
 
 #[test]
-fn create_ellipse_sends_add_obj_with_type_ellipse_and_verifies_it() {
+fn create_ellipse_sends_add_obj_with_type_circle_and_verifies_it() {
     let (_state, http) = stateful();
     let result = support::dispatcher(Arc::clone(&http)).call(
         "penpot_create_ellipse",
@@ -126,7 +126,8 @@ fn create_ellipse_sends_add_obj_with_type_ellipse_and_verifies_it() {
     let payload = payload(&result);
     assert_eq!(payload["verified"], json!(true));
     let change = &http.calls()[1].body["changes"][0];
-    assert_eq!(change["obj"]["type"], json!("ellipse"));
+    assert_eq!(change["obj"]["type"], json!("circle"));
+    assert_eq!(payload["type"], json!("circle"));
     assert_eq!(change["obj"]["name"], json!("Dot"));
     assert_eq!(change["obj"]["height"], json!(30.0));
 }

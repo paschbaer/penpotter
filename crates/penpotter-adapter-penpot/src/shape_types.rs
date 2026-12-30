@@ -1,7 +1,8 @@
 //! Shape type creation tools: frame and ellipse objects on top of `add-obj`.
 //!
 //! Both are the live-proven rectangle object with another `type` — Penpot
-//! stores a frame and an ellipse through the same box attributes — so the tools
+//! stores a frame and an ellipse (shape type `circle`) through the same box
+//! attributes — so the tools
 //! share the placement, the change and the read-back and differ only in the
 //! object map they build.
 
@@ -40,7 +41,8 @@ impl Kind {
     fn kind(self) -> &'static str {
         match self {
             Kind::Frame => "frame",
-            Kind::Ellipse => "ellipse",
+            // Penpot's shape type for an ellipse is `circle`.
+            Kind::Ellipse => "circle",
         }
     }
 }

@@ -116,6 +116,33 @@ For every lesson, include:
   `verified: true`).
 - **Status:** Validated
 
+### Penpot's validation answer carries a malli `explain` — read it before guessing a payload
+
+- **Date:** 2026-12-30
+- **Context:** `penpot_create_ellipse` was refused live with a bare
+  `params-validation (invalid params for update-file (obj))`, and the shape had
+  to be learned empirically.
+- **Observation:** The raw `update-file` error body has a field `explain` whose
+  `Errors` list names the failing schema path and, for the shape multi-schema,
+  the branch keys — the allowed shape types are `bool, circle, frame, group,
+  image, path, rect, svg-raw, text`. `response::penpot_message` keeps only
+  `type`, `code` and `hint`, so the tool error dropped the explanation. The
+  ellipse shape type is `circle`; an object with `type: ellipse` has no schema
+  branch.
+- **Root cause:** Penpot's error envelope has four fields and the adapter
+  surfaced three; the user-facing tool name (`ellipse`) was assumed to be the
+  stored type name.
+- **Lesson:** When a Penpot change is refused with `params-validation`, print
+  the raw answer (the spike probe does) and read the malli `explain` instead of
+  adding candidate payloads by guess. Never assume a Penpot shape type equals
+  its UI name — check the schema's branch keys.
+- **Action:** F-WT-10 tracks surfacing a bounded `explain` excerpt in the tool
+  error; the ellipse type is fixed in `objects.rs`/`shape_types.rs` and the
+  live re-run verified `type: circle`.
+- **Evidence:** memory-bank/activeContext.md "Live verification of the write
+  tools (design.penpot.app, 2026-12-30)"; `penpotter-spike probe-shapes`.
+- **Status:** Validated
+
 ## Avoid These Mistakes
 
 - **Sending `update-file` to a design file "because the ids are random".** It
@@ -127,6 +154,13 @@ For every lesson, include:
   attributes are fine; `selrect` and `points` are records (`rect?`/`point?`),
   so a JSON `set` on them is rejected — send a Transit body with the short
   record tags (`rect`, `point`) instead.
+- **Assuming a Penpot shape type equals its UI name.** The ellipse type is
+  `circle` (the shape schema has no `ellipse` branch); read the malli `explain`
+  of a refused change — the raw error body lists the allowed types.
+- **Comparing a written fill/stroke map with the read-back verbatim.** Penpot
+  stores those maps in camelCase and accepts kebab-case aliases, so the
+  read-back must be compared in the stored form (`properties::stored_form`) or
+  a successful write reports `verified: false`.
 
 ## Proposed Lessons
 

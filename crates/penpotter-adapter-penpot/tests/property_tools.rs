@@ -112,6 +112,79 @@ fn set_shape_fills_writes_only_the_named_list_in_one_change() {
     );
 }
 
+/// The stored form of a fill or stroke map: Penpot stores camelCase keys.
+fn camelize(value: &Value) -> Value {
+    match value {
+        Value::Array(items) => Value::Array(items.iter().map(camelize).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, item)| {
+                    let mut parts = key.split('-');
+                    let mut stored = parts.next().unwrap_or("").to_string();
+                    for part in parts {
+                        let mut chars = part.chars();
+                        if let Some(head) = chars.next() {
+                            stored.extend(head.to_uppercase());
+                            stored.push_str(chars.as_str());
+                        }
+                    }
+                    (stored, camelize(item))
+                })
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+#[test]
+fn set_shape_fills_verifies_a_kebab_case_alias_of_a_stored_camel_case_map() {
+    // Penpot accepts the kebab-case alias (`fill-color`) of a fill key and
+    // stores the camelCase form (`fillColor`); the read-back still verifies.
+    let state = Arc::new(Mutex::new((12u64, objects())));
+    let responder_state = Arc::clone(&state);
+    let http = Arc::new(RecordingHttp::new(move |request: &PenpotRequest| {
+        let mut state = responder_state.lock().expect("state");
+        if request.url.ends_with("/get-file") {
+            return Ok(PenpotResponse {
+                status: 200,
+                body: json!({
+                    "id": FILE_ID,
+                    "revn": state.0,
+                    "vern": 3,
+                    "data": { "pagesIndex": { PAGE_ID: {
+                        "name": "Page 1", "objects": state.1
+                    } } }
+                }),
+            });
+        }
+        for change in request.body["changes"].as_array().expect("changes array") {
+            let id = change["id"].as_str().expect("shape id");
+            let shape = state.1.get_mut(id).expect("stored shape");
+            for op in change["operations"].as_array().expect("operations") {
+                shape[op["attr"].as_str().expect("attr")] = camelize(&op["val"]);
+            }
+        }
+        state.0 += 1;
+        Ok(PenpotResponse {
+            status: 200,
+            body: json!({ "revn": state.0 }),
+        })
+    }));
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_set_shape_fills",
+        &json!({
+            "fileId": FILE_ID, "shapeId": RECT_ID,
+            "fills": [{ "fill-color": "#ff0000", "fill-opacity": 1 }]
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    assert_eq!(payload(&result)["verified"], json!(true));
+    let stored = state.lock().expect("state").1.clone();
+    assert_eq!(stored[RECT_ID]["fills"][0]["fillColor"], json!("#ff0000"));
+}
+
 #[test]
 fn set_shape_fills_clears_a_list_with_an_empty_array() {
     let (state, http) = stateful();

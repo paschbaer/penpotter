@@ -63,6 +63,37 @@ fn set(attr: &str, val: Value) -> Value {
     json!({ "type": "set", "attr": attr, "val": val })
 }
 
+/// The stored form of a fill or stroke map. Penpot stores those maps in
+/// camelCase (`fillColor`, `strokeOpacity`) and accepts their kebab-case
+/// aliases on the way in (`fill-color`), converting them when it stores the
+/// shape. Comparing both sides in the stored form keeps a write verified when
+/// the caller passed an alias.
+fn stored_form(value: &Value) -> Value {
+    match value {
+        Value::Array(items) => Value::Array(items.iter().map(stored_form).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, item)| (camel_key(key), stored_form(item)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+/// `fill-color` -> `fillColor`; a key without a dash is kept as it is.
+fn camel_key(key: &str) -> String {
+    let mut parts = key.split('-');
+    let mut out = parts.next().unwrap_or("").to_string();
+    for part in parts {
+        let mut chars = part.chars();
+        if let Some(head) = chars.next() {
+            out.extend(head.to_uppercase());
+            out.push_str(chars.as_str());
+        }
+    }
+    out
+}
+
 /// The stored shape reference of a file, or the invalid-arguments error.
 fn stored_shape(
     args: &Args,
@@ -120,9 +151,12 @@ fn set_shape_fills(
     let stored = files::find_shape_object(&back.file, &shape_id)?;
     let verified = stored.is_some_and(|object| {
         requested.iter().all(|(attr, items)| {
-            object
-                .get(*attr)
-                .is_some_and(|value| json_eq::json_equal(value, &Value::Array((*items).clone())))
+            object.get(*attr).is_some_and(|value| {
+                json_eq::json_equal(
+                    &stored_form(value),
+                    &stored_form(&Value::Array((*items).clone())),
+                )
+            })
         })
     });
     Ok(json!({

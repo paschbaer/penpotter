@@ -404,14 +404,22 @@ answer carrying `verified`, `revnBefore` and `revnAfter`.
   file's only page, and a page that still holds shapes beyond its root frame
   needs `recursive: true`.
 - **Shape types** — `penpot_create_frame` (`type: frame` with an empty `shapes`
-  list) and `penpot_create_ellipse` (`type: ellipse`) are the live-proven
+  list) and `penpot_create_ellipse` (`type: circle`) are the live-proven
   rectangle object with another type; placement, the non-positive size refusal
-  and the read-back match `penpot_create_rect`.
+  and the read-back match `penpot_create_rect`. Penpot's shape schema names the
+  ellipse type `circle` — an object with `type: ellipse` is refused with
+  `params-validation` (checked live against the deployment).
 - **Properties** — `penpot_set_shape_fills` writes `fills` and/or `strokes` in
   one change (`[]` clears a list); `penpot_set_shape_properties` writes
   `opacity` (0–1), `hidden`, `locked` and `blendMode` (one of Penpot's sixteen
   blend modes) in one change. Both refuse the page's root frame as the target
-  and a call that names no property.
+  and a call that names no property. Fill and stroke maps are passed through as
+  given and compared in Penpot's stored form (camelCase: `fillColor`,
+  `strokeOpacity`), so a kebab-case alias (`fill-color`) that Penpot accepts
+  still verifies. One limitation: a stroke that names `strokeAlignment` is
+  refused by Penpot with `assertion (invalid shape found …)` — the alignment is
+  a keyword there, which only a Transit-encoded body carries; a stroke without
+  the key writes fine.
 - **Structure** — `penpot_duplicate_shape` copies one leaf shape with a fresh
   id (`add-obj`) and the name `"<name> copy"` by default; the page's root frame
   and a shape with children are refused. "Batch" is how the tools above already write: one change with
