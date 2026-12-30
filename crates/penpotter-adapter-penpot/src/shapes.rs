@@ -16,6 +16,7 @@ use crate::detail::{self, ShapeDetail};
 use crate::files::{self, ShapeRef};
 use crate::objects::{rect_object, RectBox};
 use crate::geometry;
+use crate::place;
 use crate::transport::PenpotHttp;
 
 /// Every semantic tool name, in catalog order.
@@ -252,34 +253,13 @@ fn create_rect(
 
     let before = change::get_file(http, config, &file_id)?;
     let revision = files::parse_revision(&before)?;
-    let Some((page_id, root_frame)) = files::page_with_root(&before, page_wanted.as_deref())? else {
-        return Err(args.invalid(&format!(
-            "page {} is not in file {}",
-            page_wanted.as_deref().unwrap_or("<first>"),
-            revision.id
-        )));
-    };
-    let frame_id = match frame_wanted {
-        Some(wanted) => {
-            let Some(frame) = files::find_shape(&before, &wanted)? else {
-                return Err(args.invalid(&format!(
-                    "frame {wanted} is not in file {}",
-                    revision.id
-                )));
-            };
-            if frame.kind != "frame" {
-                return Err(args.invalid(&format!("shape {wanted} is not a frame")));
-            }
-            // A frame of another page would make an inconsistent add-obj.
-            if frame.page_id != page_id {
-                return Err(args.invalid(&format!(
-                    "frame {wanted} is not on page {page_id}"
-                )));
-            }
-            wanted
-        }
-        None => root_frame,
-    };
+    let (page_id, frame_id) = place::target_frame(
+        &before,
+        &revision.id,
+        page_wanted.as_deref(),
+        frame_wanted.as_deref(),
+        &args,
+    )?;
 
     let shape_id = files::new_uuid()?;
     let obj = rect_object(&shape_id, &page_id, &frame_id, &name, rect);

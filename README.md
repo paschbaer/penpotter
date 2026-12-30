@@ -2,10 +2,12 @@
 
 penpotter is a Model Context Protocol (MCP) server that drives **Penpot** through
 its REST/RPC API alone — no browser, no Penpot plugin, no Penpot MCP bridge. It
-exposes 20 tools: the 12 main-API RPCs (teams, projects, files), six semantic
+exposes 34 tools: the 12 main-API RPCs (teams, projects, files), six semantic
 shape tools that read and edit designs through Penpot's change protocol
-(`get-file` → `update-file` → read-back), the library reader
-`penpot_list_library` and the identity tool `penpotter_info`.
+(`get-file` → `update-file` → read-back), fourteen write tools on the same
+protocol (text, pages, shape types, properties, duplication, snapshot restore
+and a generic attribute write), the library reader `penpot_list_library` and
+the identity tool `penpotter_info`.
 
 MCP is served over **stdio** (default), **streamable HTTP** and the legacy
 **HTTP+SSE** transport; the tool surface is a frozen catalog embedded at compile
@@ -291,6 +293,20 @@ catalog file, an out-of-range `PORT` or a failing `bind`.
 | `penpot_set_shape_geometry` | `get-file` → `update-file` (`mod-obj`, Transit) → `get-file` | `fileId`, `shapeId` (required), `x`, `y`, `width`, `height` (at least one required, and a value must differ from the stored box) |
 | `penpot_delete_shape` | `get-file` → `update-file` (`del-obj`) → `get-file` | `fileId`, `shapeId` (required), `pageId` (optional consistency check), `recursive` (optional, default `false`) |
 | `penpot_list_library` | `get-file` (projection) | `fileId` (required), `include` (optional: `colors`, `typographies`, `components`, `tokens`), `limit` (optional, default 50, max 200 per section) |
+| `penpot_set_shape_text` | `get-file` → `update-file` (`mod-obj` set `content`) → `get-file` | `fileId`, `shapeId`, `text` (required) |
+| `penpot_create_text` | `get-file` → `update-file` (`add-obj`) → `get-file` | `fileId`, `name`, `text`, `x`, `y`, `width`, `height` (required), `pageId`, `frameId` (optional) |
+| `penpot_set_shape_typography` | `get-file` → `update-file` (`mod-obj` set `content`) → `get-file` | `fileId`, `shapeId` (required) plus at least one of the ten typography keys (`fontFamily`, `fontId`, `fontSize`, `fontWeight`, `fontStyle`, `lineHeight`, `letterSpacing`, `textAlign`, `textTransform`, `textDecoration`) |
+| `penpot_create_page` | `get-file` → `update-file` (`add-page`) → `get-file` | `fileId`, `name` (required) |
+| `penpot_rename_page` | `get-file` → `update-file` (`mod-page`) → `get-file` | `fileId`, `pageId`, `name` (required) |
+| `penpot_delete_page` | `get-file` → `update-file` (`del-page`) → `get-file` | `fileId`, `pageId` (required), `recursive` (optional, default `false`) |
+| `penpot_duplicate_page` | `get-file` → `update-file` (`add-page` + cloned `add-obj`) → `get-file` | `fileId`, `pageId` (required), `name` (optional) |
+| `penpot_create_frame` | `get-file` → `update-file` (`add-obj`) → `get-file` | `fileId`, `name`, `x`, `y`, `width`, `height` (required), `pageId`, `frameId` (optional) |
+| `penpot_create_ellipse` | `get-file` → `update-file` (`add-obj`) → `get-file` | `fileId`, `name`, `x`, `y`, `width`, `height` (required), `pageId`, `frameId` (optional) |
+| `penpot_set_shape_fills` | `get-file` → `update-file` (`mod-obj` set `fills`/`strokes`) → `get-file` | `fileId`, `shapeId` (required), `fills`, `strokes` (optional, at least one list of fill/stroke maps; `[]` clears) |
+| `penpot_set_shape_properties` | `get-file` → `update-file` (`mod-obj`) → `get-file` | `fileId`, `shapeId` (required) plus at least one of `opacity` (0–1), `hidden`, `locked`, `blendMode` |
+| `penpot_duplicate_shape` | `get-file` → `update-file` (`add-obj`) → `get-file` | `fileId`, `shapeId` (required), `name` (optional) |
+| `penpot_restore_snapshot` | `get-file` → `restore-file-snapshot` → `get-file` | `fileId`, `snapshotId` (required) |
+| `penpot_set_shape_attr` | `get-file` → `update-file` (`mod-obj` set) → `get-file` | `fileId`, `shapeId`, `attr`, `value` (required) |
 
 Each RPC tool posts to `<base>/api/rpc/command/<rpc>` with a kebab-case JSON body
 (`team-id`, `file-id`, `project-id`, `search-term`, `is-shared`) and the
@@ -364,13 +380,63 @@ the file answer does not carry is empty rather than an error — Penpot omits
 (the token library layout is not yet verified against a live file). Like the
 shape reads, the tool needs one `get-file` call.
 
+The fourteen write tools share the contract of the shape writes: one `get-file`
+read, one `update-file` change against that revision, one read-back, and an
+answer carrying `verified`, `revnBefore` and `revnAfter`.
+
+- **Text** — `penpot_set_shape_text` replaces the text of a text shape
+  (`mod-obj` set `content`): one paragraph per line, the shape's existing
+  typography carried over, the empty string clears the text.
+  `penpot_create_text` adds a text shape whose content tree carries the default
+  typography (`sourcesanspro`, 14, 400, normal, 1.2, 0, left, none, none);
+  `penpot_set_shape_typography` writes the named typography keys onto every
+  paragraph of the existing tree. Both text-writing tools refuse a shape whose
+  type is not `text`, and the read-back text is matched paragraph by paragraph.
+- **Pages** — `penpot_create_page` (`add-page`), `penpot_rename_page`
+  (`mod-page`), `penpot_delete_page` (`del-page`) and `penpot_duplicate_page`
+  (`add-page` plus one cloned `add-obj` per object, parents before children,
+  every id fresh, `parentId`/`frameId`/`shapes`/`pageId` remapped, the page's
+  own root frame left out). A page delete refuses the file's only page, and a
+  page that still holds shapes beyond its root frame needs `recursive: true`.
+- **Shape types** — `penpot_create_frame` (`type: frame` with an empty `shapes`
+  list) and `penpot_create_ellipse` (`type: ellipse`) are the live-proven
+  rectangle object with another type; placement, the non-positive size refusal
+  and the read-back match `penpot_create_rect`.
+- **Properties** — `penpot_set_shape_fills` writes `fills` and/or `strokes` in
+  one change (`[]` clears a list); `penpot_set_shape_properties` writes
+  `opacity` (0–1), `hidden`, `locked` and `blendMode` (one of Penpot's sixteen
+  blend modes) in one change. Both refuse a call that names no property.
+- **Structure** — `penpot_duplicate_shape` copies one leaf shape with a fresh
+  id (`add-obj`) and the name `"<name> copy"` by default; a shape with children
+  is refused. "Batch" is how the tools above already write: one change with
+  several `set` operations, or several `add-obj` changes (page duplicate) —
+  there is no raw multi-change tool.
+- **History** — `penpot_restore_snapshot` sends `restore-file-snapshot` and
+  reports the revision, page count and shape count before and after plus
+  `verified` (the revision moved forward).
+- **Generic attribute** — `penpot_set_shape_attr` sets one attribute named by
+  the caller to any JSON value (`mod-obj` set). The identity attributes `id`,
+  `type`, `pageId` (and `page-id`) are refused — writing them would corrupt the
+  object graph — and so are the record-typed `selrect` and `points` (only a
+  Transit body carries those, see `penpot_set_shape_geometry`). Moving a shape
+  by setting `parentId`/`frameId` does not repair the parents' `shapes` lists.
+
+Not covered yet (tracked follow-ups in `memory-bank/remaining-work-plan.md`):
+path and image creation (a path needs Penpot's path-content model, an image the
+media upload RPC), group creation, a rotation write (the transform-matrix
+convention), reparenting and z-order (the `move-objects` change) and subtree
+cloning. The new change payloads — the page changes, the text content tree and
+the duplicate clones — have not been exercised against a live Penpot instance
+yet.
+
 The frozen catalog lives in `test-fixtures/tool-catalog.json` and is the same
 file the server embeds at compile time (`registration::CATALOG_JSON`), so the
-served `tools/list` projection *is* the published fixture (20 tools). Tests
+served `tools/list` projection *is* the published fixture (34 tools). Tests
 assert that the served projection equals the fixture, that the catalog names
-equal `PenpotCommand::ALL` plus `penpotter_info`, the six shape tools and the
-library tool, and that every advertised `inputSchema` matches what the argument
-mapper accepts (properties, required keys, `name` limits).
+equal `PenpotCommand::ALL` plus `penpotter_info` plus every module of the
+composite registry (`registry::tool_names`), and that every advertised
+`inputSchema` matches what the argument mapper accepts (properties, required
+keys, `name` limits, enum values).
 
 ## Error contract
 

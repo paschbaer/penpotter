@@ -8,10 +8,9 @@ use penpotter_core::{ErrorCode, PenpotterError, ProgressEvent, ToolDispatcher};
 use serde_json::Value;
 
 use crate::config::PenpotConfig;
+use crate::registry;
 use crate::response;
-use crate::library;
 use crate::rpc::{self, PenpotCommand};
-use crate::shapes;
 use crate::transport::{BodyEncoding, PenpotHttp, PenpotRequest};
 
 /// Dispatches the Penpot REST tools (`penpot_*`).
@@ -90,9 +89,9 @@ impl PenpotDispatcher {
             .map_err(|error| response::with_url(error, &request.url))
     }
 
-    /// Runs one composite tool (a shape or a library read): it reads the file
-    /// and answers a bounded payload; a shape write verifies by reading the
-    /// file back.
+    /// Runs one composite tool through the registry module that owns it: the
+    /// module reads the file and answers a bounded payload, and a write
+    /// verifies by reading the file back.
     fn dispatch_composite(
         &self,
         name: &str,
@@ -110,14 +109,8 @@ impl PenpotDispatcher {
 
 impl ToolDispatcher for PenpotDispatcher {
     fn call(&self, name: &str, args: &Value, _meta: &Value, sink: Option<ProgressSink>) -> Value {
-        if shapes::is_tool(name) {
-            return match self.dispatch_composite(name, args, sink, shapes::call) {
-                Ok(result) => result,
-                Err(error) => error.to_tool_result(),
-            };
-        }
-        if library::is_tool(name) {
-            return match self.dispatch_composite(name, args, sink, library::call) {
+        if let Some(module) = registry::find(name) {
+            return match self.dispatch_composite(name, args, sink, module.call) {
                 Ok(result) => result,
                 Err(error) => error.to_tool_result(),
             };

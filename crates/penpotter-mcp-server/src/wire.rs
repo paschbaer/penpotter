@@ -26,9 +26,13 @@ penpot_get_shape answers identity, placement and box and adds extra detail when 
 names text (text content and typography), fills (fills and strokes) or component (component-instance flags). \
 The library metadata of a file — colors, typographies, components and token sets (summarised by type, set \
 and item count; the token values stay in the file) — is read with penpot_list_library. \
-Each write (penpot_rename_shape, penpot_create_rect, penpot_set_shape_geometry, penpot_delete_shape, and the \
-rename/delete/create/duplicate tools of teams, projects and files) changes Penpot state; geometry and shape \
-writes report whether the change is visible from a read-back.";
+Each write changes Penpot state — penpot_rename_shape, penpot_create_rect, penpot_set_shape_geometry, \
+penpot_delete_shape, the text tools penpot_set_shape_text, penpot_create_text and penpot_set_shape_typography, \
+the page tools penpot_create_page, penpot_rename_page, penpot_delete_page and penpot_duplicate_page, the shape \
+type tools penpot_create_frame and penpot_create_ellipse, the property tools penpot_set_shape_fills and \
+penpot_set_shape_properties, penpot_duplicate_shape, penpot_restore_snapshot, penpot_set_shape_attr, and the \
+rename/delete/create/duplicate tools of teams, projects and files. Every write reports verified plus the \
+revision before and after, from a read-back.";
 
 
 /// True for notification frames: a `method` with NO `id` key. These are

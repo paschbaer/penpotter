@@ -71,6 +71,31 @@ previewed and restored.
   `penpotter_info`, 12 RPC tools, 6 shape tools, 1 library tool.
 - Tests: 261 green, `clippy -D warnings` clean.
 
+## Write tools (feature/007-write-tools, 2026-12-30)
+
+- `feature/tool-discoverability` was committed as `0bc2af3`; the new branch
+  `feature/007-write-tools` starts there.
+- `registry.rs` is the composite module list (shapes, library, text, pages,
+  shape_types, properties, structure, attrs, snapshot); `dispatcher.rs` walks
+  it instead of branching per module. `registry::tool_names()` is the tested
+  source for the catalog/known-tool guards.
+- 14 new write tools (catalog 34 tools): text (`penpot_set_shape_text`,
+  `penpot_create_text`, `penpot_set_shape_typography`), pages
+  (`penpot_create_page`, `penpot_rename_page`, `penpot_delete_page`,
+  `penpot_duplicate_page`), shape types (`penpot_create_frame`,
+  `penpot_create_ellipse`), properties (`penpot_set_shape_fills`,
+  `penpot_set_shape_properties`), structure (`penpot_duplicate_shape`),
+  history (`penpot_restore_snapshot`), generic (`penpot_set_shape_attr`).
+- Supporting modules: `content.rs` (pure content tree, paragraphs, typography),
+  `edit.rs` (one read → change → read-back session), `place.rs` (page/frame
+  target resolution, shared with `penpot_create_rect`), `pages.rs`,
+  `shape_types.rs`, `properties.rs`, `structure.rs`, `attrs.rs`, `snapshot.rs`,
+  `text.rs`; `files.rs` gained `add_page`/`mod_page`/`del_page` and the public
+  `page_objects`; `objects.rs` gained `ellipse_object`.
+- Deferred and tracked as F-WT-1..7 in `remaining-work-plan.md`: path, image,
+  group creation, rotation, reparent/z-order, subtree clone, and the live
+  verification of every new payload (no network in the session).
+
 ## Live findings (design.penpot.app, 2026-12-28)
 
 - RPC path prefix `/api/rpc/command/`; the legacy command route is

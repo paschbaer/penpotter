@@ -242,3 +242,22 @@ history (snapshot revn 62).
   "compact projection". README notes the handshake text. Tests: 262 green
   (new `initialize_announces_the_tool_surface_in_instructions`, red first),
   clippy clean.
+- 2026-12-30 (`feature/007-write-tools`, branched from `0bc2af3`): fourteen
+  write tools on top of a new composite registry (`registry.rs`, walked by the
+  dispatcher instead of hardcoded branches): text (`penpot_set_shape_text`,
+  `penpot_create_text`, `penpot_set_shape_typography`), pages
+  (`penpot_create_page`, `penpot_rename_page`, `penpot_delete_page`,
+  `penpot_duplicate_page`), shape types (`penpot_create_frame`,
+  `penpot_create_ellipse`), properties (`penpot_set_shape_fills`,
+  `penpot_set_shape_properties`), structure (`penpot_duplicate_shape`),
+  history (`penpot_restore_snapshot`) and the generic `penpot_set_shape_attr`.
+  New modules `content.rs` (pure text content tree), `edit.rs` (read → change
+  → read-back session), `place.rs` (page/frame target shared with
+  `penpot_create_rect`), `pages.rs`, `shape_types.rs`, `properties.rs`,
+  `structure.rs`, `attrs.rs`, `snapshot.rs`, `text.rs`; catalog now 34 tools;
+  drift-guard fixture carries a text leaf and a second empty page; new test
+  files `text_tools.rs`, `page_tools.rs`, `shape_type_tools.rs`,
+  `property_tools.rs`, `structure_attrs.rs`, `snapshot_tool.rs`,
+  `registry_catalog.rs`. Deferred with follow-ups F-WT-1..7: path, image,
+  group, rotation, reparent/z-order, subtree clone and the live verification
+  of the new payloads. TDD red → green per package; tests green, clippy clean.

@@ -446,5 +446,229 @@
       "required": ["fileId"],
       "additionalProperties": false
     }
+  },
+  {
+    "name": "penpot_set_shape_text",
+    "description": "Replace the text of a text shape (mod-obj set content) and verify the result by reading the file back. One paragraph per line; the shape's existing typography is carried over.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "shapeId": { "type": "string", "description": "Text shape to change." },
+        "text": { "type": "string", "description": "New text; one paragraph per line; the empty string clears the text." }
+      },
+      "required": ["fileId", "shapeId", "text"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_create_text",
+    "description": "Create a text shape (add-obj) with a fresh content tree and the default typography, placed in a frame, and verify it by reading the file back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "pageId": { "type": "string", "description": "Optional: the page to write to (default the first page)." },
+        "frameId": { "type": "string", "description": "Optional: the frame that receives the text shape (default the page's root frame)." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 250, "description": "Text shape name (1-250 characters)." },
+        "text": { "type": "string", "description": "Initial text; one paragraph per line." },
+        "x": { "type": "number", "description": "Left edge in the frame's space." },
+        "y": { "type": "number", "description": "Top edge in the frame's space." },
+        "width": { "type": "number", "description": "Width, greater than zero." },
+        "height": { "type": "number", "description": "Height, greater than zero." }
+      },
+      "required": ["fileId", "name", "text", "x", "y", "width", "height"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_set_shape_typography",
+    "description": "Write typography keys onto every paragraph of a text shape (mod-obj set content) and verify the result by reading the file back. The text and the keys not named stay unchanged; at least one typography key is required.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "shapeId": { "type": "string", "description": "Text shape to change." },
+        "fontFamily": { "type": "string", "description": "Optional: font family name." },
+        "fontId": { "type": "string", "description": "Optional: font id." },
+        "fontSize": { "type": "string", "description": "Optional: font size, e.g. \"14\"." },
+        "fontWeight": { "type": "string", "description": "Optional: font weight, e.g. \"400\"." },
+        "fontStyle": { "type": "string", "description": "Optional: font style, e.g. \"normal\"." },
+        "lineHeight": { "type": "string", "description": "Optional: line height, e.g. \"1.2\"." },
+        "letterSpacing": { "type": "string", "description": "Optional: letter spacing, e.g. \"0\"." },
+        "textAlign": { "type": "string", "description": "Optional: text alignment, e.g. \"left\"." },
+        "textTransform": { "type": "string", "description": "Optional: text transform, e.g. \"none\"." },
+        "textDecoration": { "type": "string", "description": "Optional: text decoration, e.g. \"none\"." }
+      },
+      "required": ["fileId", "shapeId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_create_page",
+    "description": "Create an empty page (add-page) and verify it by reading the file back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 250, "description": "Page name (1-250 characters)." }
+      },
+      "required": ["fileId", "name"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_rename_page",
+    "description": "Rename one page of a Penpot file (mod-page) and verify the result by reading the file back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "pageId": { "type": "string", "description": "Page to rename." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 250, "description": "New page name (1-250 characters)." }
+      },
+      "required": ["fileId", "pageId", "name"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_delete_page",
+    "description": "Delete one page of a Penpot file (del-page) and verify the removal by reading the file back. The file's only page cannot be deleted; a page that still holds shapes needs recursive: true.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "pageId": { "type": "string", "description": "Page to delete." },
+        "recursive": { "type": "boolean", "description": "Optional: delete a page that still holds shapes (default false)." }
+      },
+      "required": ["fileId", "pageId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_duplicate_page",
+    "description": "Duplicate one page of a Penpot file (add-page plus cloned add-obj changes with fresh ids) and verify the new page by reading the file back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "pageId": { "type": "string", "description": "Page to duplicate." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 250, "description": "Optional: name of the new page (default \"<name> copy\")." }
+      },
+      "required": ["fileId", "pageId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_create_frame",
+    "description": "Create a frame (add-obj with type frame and an empty children list) in a page frame and verify it by reading the file back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "pageId": { "type": "string", "description": "Optional: the page to write to (default the first page)." },
+        "frameId": { "type": "string", "description": "Optional: the frame that receives the new frame (default the page's root frame)." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 250, "description": "Frame name (1-250 characters)." },
+        "x": { "type": "number", "description": "Left edge in the parent frame's space." },
+        "y": { "type": "number", "description": "Top edge in the parent frame's space." },
+        "width": { "type": "number", "description": "Width, greater than zero." },
+        "height": { "type": "number", "description": "Height, greater than zero." }
+      },
+      "required": ["fileId", "name", "x", "y", "width", "height"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_create_ellipse",
+    "description": "Create an ellipse (add-obj with type ellipse) in a page frame and verify it by reading the file back.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "pageId": { "type": "string", "description": "Optional: the page to write to (default the first page)." },
+        "frameId": { "type": "string", "description": "Optional: the frame that receives the ellipse (default the page's root frame)." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 250, "description": "Ellipse name (1-250 characters)." },
+        "x": { "type": "number", "description": "Left edge in the parent frame's space." },
+        "y": { "type": "number", "description": "Top edge in the parent frame's space." },
+        "width": { "type": "number", "description": "Width, greater than zero." },
+        "height": { "type": "number", "description": "Height, greater than zero." }
+      },
+      "required": ["fileId", "name", "x", "y", "width", "height"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_set_shape_fills",
+    "description": "Replace the fills and/or strokes of one shape (mod-obj set fills/strokes) and verify the result by reading the file back. Both attributes travel in one change; an empty list clears the attribute.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "shapeId": { "type": "string", "description": "Shape to change." },
+        "fills": { "type": "array", "items": { "type": "object" }, "description": "Optional: the new fills (fill maps as Penpot stores them); an empty list clears them." },
+        "strokes": { "type": "array", "items": { "type": "object" }, "description": "Optional: the new strokes (stroke maps as Penpot stores them); an empty list clears them." }
+      },
+      "required": ["fileId", "shapeId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_set_shape_properties",
+    "description": "Write shape properties (opacity, hidden, locked, blendMode) in one mod-obj change and verify the result by reading the file back. At least one property is required.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "shapeId": { "type": "string", "description": "Shape to change." },
+        "opacity": { "type": "number", "description": "Optional: opacity between 0 and 1." },
+        "hidden": { "type": "boolean", "description": "Optional: hide the shape." },
+        "locked": { "type": "boolean", "description": "Optional: lock the shape." },
+        "blendMode": { "type": "string", "enum": ["normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn", "hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity"], "description": "Optional: the blend mode of the shape." }
+      },
+      "required": ["fileId", "shapeId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_duplicate_shape",
+    "description": "Duplicate one leaf shape (add-obj with a fresh shape id) and verify the copy by reading the file back. A shape with children is refused; pass the copy's new name with name.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "shapeId": { "type": "string", "description": "Leaf shape to duplicate." },
+        "name": { "type": "string", "minLength": 1, "maxLength": 250, "description": "Optional: name of the copy (default \"<name> copy\")." }
+      },
+      "required": ["fileId", "shapeId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_restore_snapshot",
+    "description": "Restore a file to one of its saved versions (get-file, restore-file-snapshot, get-file read-back) and report the revision, page and shape counts before and after.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "snapshotId": { "type": "string", "description": "Snapshot id to restore (from get-file-snapshots)." }
+      },
+      "required": ["fileId", "snapshotId"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "penpot_set_shape_attr",
+    "description": "Set one attribute of one shape to a JSON value (mod-obj set) and verify the result by reading the file back. The identity and structure attributes id, type, pageId and the record-typed selrect/points are refused; use penpot_set_shape_geometry for geometry.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fileId": { "type": "string", "description": "Penpot file id." },
+        "shapeId": { "type": "string", "description": "Shape to change." },
+        "attr": { "type": "string", "description": "Attribute name as stored, e.g. opacity." },
+        "value": { "description": "The new JSON value of the attribute." }
+      },
+      "required": ["fileId", "shapeId", "attr", "value"],
+      "additionalProperties": false
+    }
   }
 ]

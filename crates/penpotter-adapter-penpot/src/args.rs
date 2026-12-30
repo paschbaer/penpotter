@@ -173,4 +173,37 @@ impl Args {
             ))),
         }
     }
+
+    /// A required string argument that may be empty — text content is allowed
+    /// to be the empty string (it clears the text of a shape).
+    pub fn required_text(&self, key: &str) -> Result<String, PenpotterError> {
+        match self.map.get(key) {
+            None | Some(Value::Null) => {
+                Err(self.invalid(&format!("missing required argument {key}")))
+            }
+            Some(Value::String(value)) => Ok(value.clone()),
+            Some(_) => Err(self.invalid(&format!("argument {key} must be a string"))),
+        }
+    }
+
+    /// A required argument of any JSON type; a missing key or `null` is
+    /// rejected.
+    pub fn required_value(&self, key: &str) -> Result<Value, PenpotterError> {
+        match self.map.get(key) {
+            None | Some(Value::Null) => {
+                Err(self.invalid(&format!("missing required argument {key}")))
+            }
+            Some(value) => Ok(value.clone()),
+        }
+    }
+
+    /// An optional JSON array argument whose items can be any JSON value; an
+    /// empty array is a value of its own (clearing a list), not an absent key.
+    pub fn optional_value_list(&self, key: &str) -> Result<Option<Vec<Value>>, PenpotterError> {
+        match self.map.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Array(items)) => Ok(Some(items.clone())),
+            Some(_) => Err(self.invalid(&format!("argument {key} must be a list"))),
+        }
+    }
 }

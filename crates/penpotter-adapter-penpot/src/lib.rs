@@ -20,21 +20,32 @@
 mod body;
 
 pub mod args;
+pub mod attrs;
 pub mod change;
 pub mod config;
+pub mod content;
 pub mod detail;
 pub mod dispatcher;
+pub mod edit;
 pub mod files;
 pub mod geometry;
 pub mod history;
 pub mod library;
 pub mod objects;
+pub mod pages;
+pub mod place;
 pub mod probes;
+pub mod properties;
+pub mod registry;
 pub mod reqwest_transport;
 pub mod response;
 pub mod rpc;
+pub mod shape_types;
 pub mod shapes;
+pub mod snapshot;
 pub mod spike;
+pub mod structure;
+pub mod text;
 pub mod transit;
 pub mod transport;
 

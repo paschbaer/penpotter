@@ -98,7 +98,7 @@ fn page_entries(file: &Value) -> Result<Vec<(String, &Value)>, PenpotterError> {
 
 /// `(shape-id, shape)` pairs of a page, from an `objects` map or an
 /// `objects` array.
-fn object_entries(page: &Value) -> Vec<(String, &Value)> {
+pub fn page_objects(page: &Value) -> Vec<(String, &Value)> {
     if let Some(map) = page.get("objects").and_then(Value::as_object) {
         return map.iter().map(|(id, shape)| (id.clone(), shape)).collect();
     }
@@ -126,7 +126,7 @@ pub fn pages(file: &Value) -> Result<Vec<PageSummary>, PenpotterError> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        let objects = object_entries(page).len();
+        let objects = page_objects(page).len();
         out.push(PageSummary { id, name, objects });
     }
     Ok(out)
@@ -156,7 +156,7 @@ pub fn select_shape(file: &Value) -> Result<Option<ShapeRef>, PenpotterError> {
     let entries = page_entries(file)?;
     let mut fallback: Option<ShapeRef> = None;
     for (page_id, page) in entries {
-        for (id, shape) in object_entries(page) {
+        for (id, shape) in page_objects(page) {
             // The page's root frame carries the page id; never touch it.
             if id == page_id {
                 continue;
@@ -178,7 +178,7 @@ pub fn select_shape(file: &Value) -> Result<Option<ShapeRef>, PenpotterError> {
 pub fn list_shapes(file: &Value) -> Result<Vec<ShapeRef>, PenpotterError> {
     let mut out = Vec::new();
     for (page_id, page) in page_entries(file)? {
-        for (id, shape) in object_entries(page) {
+        for (id, shape) in page_objects(page) {
             if id == page_id {
                 continue;
             }
@@ -191,7 +191,7 @@ pub fn list_shapes(file: &Value) -> Result<Vec<ShapeRef>, PenpotterError> {
 /// Looks up one shape by id across all pages.
 pub fn find_shape(file: &Value, shape_id: &str) -> Result<Option<ShapeRef>, PenpotterError> {
     for (page_id, page) in page_entries(file)? {
-        for (id, shape) in object_entries(page) {
+        for (id, shape) in page_objects(page) {
             if id == shape_id {
                 return Ok(Some(shape_ref(&page_id, &id, shape)));
             }
@@ -214,7 +214,7 @@ pub fn find_page<'a>(file: &'a Value, page_id: &str) -> Result<Option<&'a Value>
 /// Penpot's `delete-shape` does (`get-children-ids`); a child that points at
 /// its parent by `parentId` alone is not part of it.
 pub fn descendant_ids(page: &Value, shape_id: &str) -> Vec<String> {
-    let entries = object_entries(page);
+    let entries = page_objects(page);
     let mut out: Vec<String> = Vec::new();
     let mut queue: Vec<String> = vec![shape_id.to_string()];
     let mut index = 0;
@@ -253,7 +253,7 @@ pub fn shape_keys_lines(file: &Value, kinds: &[&str]) -> Vec<String> {
     };
     for kind in kinds {
         let found = entries.iter().find_map(|(page_id, page)| {
-            object_entries(page)
+            page_objects(page)
                 .into_iter()
                 .find(|(id, shape)| {
                     id != page_id && shape.get("type").and_then(Value::as_str) == Some(*kind)
@@ -374,6 +374,32 @@ pub fn del_obj(page_id: &str, shape_id: &str) -> Value {
     })
 }
 
+/// An `add-page` change: create one empty page under its own id.
+pub fn add_page(page_id: &str, name: &str) -> Value {
+    json!({
+        "type": "add-page",
+        "id": page_id,
+        "name": name,
+    })
+}
+
+/// A `mod-page` change: rename one page.
+pub fn mod_page(page_id: &str, name: &str) -> Value {
+    json!({
+        "type": "mod-page",
+        "id": page_id,
+        "name": name,
+    })
+}
+
+/// A `del-page` change: remove one page together with everything it holds.
+pub fn del_page(page_id: &str) -> Value {
+    json!({
+        "type": "del-page",
+        "id": page_id,
+    })
+}
+
 /// The id Penpot stores the root frame of every page under.
 pub const NIL_FRAME_ID: &str = "00000000-0000-0000-0000-000000000000";
 
@@ -381,7 +407,7 @@ pub const NIL_FRAME_ID: &str = "00000000-0000-0000-0000-000000000000";
 /// the page's top-level objects in `shapes`. Falls back to the page id and
 /// then to the first frame of the page, so an unusual answer still resolves.
 pub fn root_frame_id(page_id: &str, page: &Value) -> String {
-    let entries = object_entries(page);
+    let entries = page_objects(page);
     let frame = |wanted: &str| {
         entries
             .iter()
@@ -449,7 +475,7 @@ pub fn find_shape_object<'a>(
     shape_id: &str,
 ) -> Result<Option<&'a Value>, PenpotterError> {
     for (_page_id, page) in page_entries(file)? {
-        for (id, shape) in object_entries(page) {
+        for (id, shape) in page_objects(page) {
             if id == shape_id {
                 return Ok(Some(shape));
             }

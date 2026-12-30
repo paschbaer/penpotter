@@ -7,6 +7,7 @@ mod support;
 use std::sync::Arc;
 
 use penpotter_adapter_penpot::library;
+use penpotter_adapter_penpot::registry;
 use penpotter_adapter_penpot::rpc::PenpotCommand;
 use penpotter_adapter_penpot::shapes;
 use penpotter_adapter_penpot::{PenpotDispatcher, PenpotRequest, PenpotResponse};
@@ -25,8 +26,8 @@ fn catalog() -> Vec<Value> {
     parsed.as_array().expect("catalog is an array").clone()
 }
 
-/// Every advertised `penpot_*` tool: the RPC-backed ones, the semantic shape
-/// tools (`shapes::is_tool`) and the library tool (`library::is_tool`).
+/// Every advertised `penpot_*` tool: the RPC-backed ones and every composite
+/// module of the registry (shape tools, library reader, write packages).
 fn penpot_entries() -> Vec<Value> {
     catalog()
         .into_iter()
@@ -34,9 +35,7 @@ fn penpot_entries() -> Vec<Value> {
             entry["name"]
                 .as_str()
                 .map(|name| {
-                    PenpotCommand::from_tool_name(name).is_some()
-                        || shapes::is_tool(name)
-                        || library::is_tool(name)
+                    PenpotCommand::from_tool_name(name).is_some() || registry::is_tool(name)
                 })
                 .unwrap_or(false)
         })
@@ -47,34 +46,53 @@ fn penpot_entries() -> Vec<Value> {
 /// into Transit `~u` codes and rejects anything else.
 const SAMPLE_ID: &str = "11111111-1111-4111-8111-111111111111";
 
-/// The shape id sample: a childless rect inside the page root frame, so a
-/// deleting tool may address it (the page id itself is refused as root frame).
+/// The shape id sample: a childless text leaf, so a deleting tool may address
+/// it (the page id itself is refused as root frame) and the text tools find a
+/// text shape with a content tree.
 const SAMPLE_SHAPE_ID: &str = "22222222-2222-4222-8222-222222222222";
 
+/// The second, empty page: a file needs more than one page for the page
+/// delete guard, and the delete tool samples it as its page id.
+const SAMPLE_PAGE_TWO: &str = "33333333-3333-4333-8333-333333333333";
+
 /// A readable `get-file` answer whose page id, root frame id and shape id are
-/// the samples, so the shape tools can run on their sampled arguments. The
-/// leaf rect is unrotated and its box differs from the sampled numbers, which
-/// lets `penpot_create_rect` and `penpot_set_shape_geometry` accept it.
+/// the samples, so the tools can run on their sampled arguments. Page one is
+/// an empty page with its root frame; the leaf is unrotated, its box differs
+/// from the sampled numbers, and it carries a content tree.
 fn fake_file() -> Value {
+    let content = json!({
+        "id": "55555555-5555-4555-8555-555555555555",
+        "type": "root",
+        "children": [{ "type": "paragraph-set", "children": [{
+            "type": "paragraph", "fontFamily": "sourcesanspro",
+            "fontSize": "14", "fontWeight": "400",
+            "children": [{ "type": "text", "text": "Leaf text" }]
+        }] }]
+    });
+    let leaf = json!({
+        "id": SAMPLE_SHAPE_ID, "type": "text", "name": "Leaf",
+        "pageId": SAMPLE_ID, "parentId": SAMPLE_ID, "frameId": SAMPLE_ID,
+        "x": 10, "y": 10, "width": 10, "height": 10, "rotation": 0,
+        "selrect": { "x": 10, "y": 10, "width": 10, "height": 10,
+                     "x1": 10, "y1": 10, "x2": 20, "y2": 20 },
+        "content": content
+    });
+    let page_one = json!({ "name": "Page 1", "objects": {
+        SAMPLE_ID: {
+            "id": SAMPLE_ID, "type": "frame", "name": "Frame",
+            "x": 10, "y": 10, "width": 10, "height": 10, "rotation": 0,
+            "shapes": [SAMPLE_SHAPE_ID],
+            "selrect": { "x": 10, "y": 10, "width": 10, "height": 10,
+                         "x1": 10, "y1": 10, "x2": 20, "y2": 20 }
+        },
+        SAMPLE_SHAPE_ID: leaf
+    } });
+    let page_two = json!({ "name": "Page 2", "objects": {} });
     json!({
         "id": SAMPLE_ID,
         "revn": 12,
         "vern": 3,
-        "data": { "pagesIndex": { SAMPLE_ID: { "name": "Page 1", "objects": {
-            SAMPLE_ID: {
-                "id": SAMPLE_ID, "type": "frame", "name": "Frame",
-                "x": 10, "y": 10, "width": 10, "height": 10, "rotation": 0,
-                "shapes": [SAMPLE_SHAPE_ID],
-                "selrect": { "x": 10, "y": 10, "width": 10, "height": 10,
-                             "x1": 10, "y1": 10, "x2": 20, "y2": 20 }
-            },
-            SAMPLE_SHAPE_ID: {
-                "id": SAMPLE_SHAPE_ID, "type": "rect", "name": "Leaf",
-                "x": 10, "y": 10, "width": 10, "height": 10, "rotation": 0,
-                "selrect": { "x": 10, "y": 10, "width": 10, "height": 10,
-                             "x1": 10, "y1": 10, "x2": 20, "y2": 20 }
-            }
-        } } } }
+        "data": { "pagesIndex": { SAMPLE_ID: page_one, SAMPLE_PAGE_TWO: page_two } }
     })
 }
 
@@ -106,7 +124,7 @@ fn sample(name: &str, property: &Value) -> Value {
     match property["type"].as_str() {
         Some("boolean") => json!(true),
         Some("integer") => json!(1),
-        Some("number") => json!(2.0),
+        Some("number") => json!(0.5),
         Some("array") => match property["items"]["enum"]
             .as_array()
             .and_then(|values| values.first())
@@ -117,7 +135,12 @@ fn sample(name: &str, property: &Value) -> Value {
             None if property["items"]["type"] == json!("string") => json!(["value-1"]),
             None => json!([]),
         },
-        _ => json!("value-1"),
+        // A scalar enum is sampled with its first allowed value; every other
+        // property (string, untyped JSON) gets a plain string.
+        _ => match property["enum"].as_array().and_then(|values| values.first()) {
+            Some(first) => first.clone(),
+            None => json!("value-1"),
+        },
     }
 }
 
@@ -127,6 +150,12 @@ fn args_from_schema(entry: &Value) -> Value {
         for (name, schema) in properties {
             args.insert(name.clone(), sample(name, schema));
         }
+    }
+    // Deleting a page needs an empty page to exercise the mapper: the sampled
+    // page id is the page that carries the leaf, so the delete tool gets the
+    // second, empty page instead.
+    if entry["name"] == json!("penpot_delete_page") {
+        args.insert("pageId".to_string(), json!(SAMPLE_PAGE_TWO));
     }
     Value::Object(args)
 }

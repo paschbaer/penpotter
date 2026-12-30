@@ -99,7 +99,7 @@ fn text_detail(shape: &Value) -> Value {
     let Some(content) = shape.get("content") else {
         return Value::Null;
     };
-    let paragraphs = paragraph_nodes(content);
+    let paragraphs = crate::content::paragraphs(content);
     if paragraphs.is_empty() {
         return Value::Null;
     }
@@ -120,25 +120,6 @@ fn text_detail(shape: &Value) -> Value {
         out.insert(key.to_string(), stored(paragraphs[0], key));
     }
     Value::Object(out)
-}
-
-/// Every paragraph node of a Penpot content tree, in document order.
-fn paragraph_nodes(content: &Value) -> Vec<&Value> {
-    let mut out = Vec::new();
-    collect_paragraphs(content, &mut out);
-    out
-}
-
-fn collect_paragraphs<'a>(node: &'a Value, out: &mut Vec<&'a Value>) {
-    let Some(children) = node.get("children").and_then(Value::as_array) else {
-        return;
-    };
-    for child in children {
-        match child.get("type").and_then(Value::as_str) {
-            Some("paragraph") => out.push(child),
-            _ => collect_paragraphs(child, out),
-        }
-    }
 }
 
 /// Appends the `text` of every text node below `node`, in document order,

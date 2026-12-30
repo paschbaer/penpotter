@@ -51,8 +51,22 @@ pub fn rect_object(
     })
 }
 
+/// An ellipse object map for `add-obj`: the rectangle object with type
+/// `ellipse` — Penpot stores an ellipse through the same box attributes.
+pub fn ellipse_object(
+    id: &str,
+    page_id: &str,
+    frame_id: &str,
+    name: &str,
+    rect: RectBox,
+) -> Value {
+    let mut object = rect_object(id, page_id, frame_id, name, rect);
+    object["type"] = json!("ellipse");
+    object
+}
+
 /// A frame object map for `add-obj`: the rectangle object with type `frame`
-/// and the listed children, used to build a delete probe fixture.
+/// and the listed children, used by the frame tools and the delete probe.
 pub fn frame_object(
     id: &str,
     page_id: &str,

@@ -1,0 +1,216 @@
+//! Shape property write tools: the fills and strokes arrays and the scalar
+//! shape properties (opacity, hidden, locked, blendMode).
+//!
+//! Each call writes only what it names, all of it in one `mod-obj` change
+//! (one `set` operation per attribute), and reports what the read-back shows.
+
+use penpotter_core::{ErrorCode, PenpotterError};
+use serde_json::{json, Map, Value};
+
+use crate::args::Args;
+use crate::change;
+use crate::config::PenpotConfig;
+use crate::edit;
+use crate::files;
+use crate::geometry;
+use crate::transport::PenpotHttp;
+
+/// Every tool name of this module, in catalog order.
+pub const TOOL_NAMES: [&str; 2] = ["penpot_set_shape_fills", "penpot_set_shape_properties"];
+
+/// The blend modes Penpot accepts.
+pub const BLEND_MODES: [&str; 16] = [
+    "normal",
+    "multiply",
+    "screen",
+    "overlay",
+    "darken",
+    "lighten",
+    "color-dodge",
+    "color-burn",
+    "hard-light",
+    "soft-light",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
+];
+
+/// Whether `name` is one of this module's tools.
+pub fn is_tool(name: &str) -> bool {
+    TOOL_NAMES.contains(&name)
+}
+
+/// Runs one property tool and returns its JSON payload.
+pub fn call(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    name: &str,
+    args: &Value,
+) -> Result<Value, PenpotterError> {
+    match name {
+        "penpot_set_shape_fills" => set_shape_fills(http, config, args),
+        "penpot_set_shape_properties" => set_shape_properties(http, config, args),
+        other => Err(PenpotterError::new(
+            ErrorCode::ToolNotFound,
+            format!("tool {other} is not a property tool"),
+            false,
+        )),
+    }
+}
+
+/// One `set` operation of a `mod-obj` change.
+fn set(attr: &str, val: Value) -> Value {
+    json!({ "type": "set", "attr": attr, "val": val })
+}
+
+/// The stored shape reference of a file, or the invalid-arguments error.
+fn stored_shape(
+    args: &Args,
+    file: &Value,
+    file_id: &str,
+    shape_id: &str,
+) -> Result<files::ShapeRef, PenpotterError> {
+    files::find_shape(file, shape_id)?
+        .ok_or_else(|| args.invalid(&format!("shape {shape_id} is not in file {file_id}")))
+}
+
+/// Replaces the fills and/or strokes of one shape (one `mod-obj` change with
+/// one `set` per named list) and verifies the stored lists by read-back.
+fn set_shape_fills(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    args: &Value,
+) -> Result<Value, PenpotterError> {
+    let args = Args::new("penpot_set_shape_fills", args)?;
+    args.allow(&["fileId", "shapeId", "fills", "strokes"])?;
+    let file_id = args.required_string("fileId")?;
+    let shape_id = args.required_string("shapeId")?;
+    let fills = args.optional_value_list("fills")?;
+    let strokes = args.optional_value_list("strokes")?;
+    if fills.is_none() && strokes.is_none() {
+        return Err(args.invalid("at least one of fills and strokes is required"));
+    }
+    for (key, list) in [("fills", &fills), ("strokes", &strokes)] {
+        if let Some(items) = list {
+            if items.iter().any(|item| !item.is_object()) {
+                return Err(args.invalid(&format!(
+                    "argument {key} must be a list of objects (one map per entry)"
+                )));
+            }
+        }
+    }
+
+    let before = change::get_file(http, config, &file_id)?;
+    let revision = files::parse_revision(&before)?;
+    let shape = stored_shape(&args, &before, &revision.id, &shape_id)?;
+    let mut operations = Vec::new();
+    let mut requested: Vec<(&str, &Vec<Value>)> = Vec::new();
+    if let Some(items) = &fills {
+        operations.push(set("fills", json!(items)));
+        requested.push(("fills", items));
+    }
+    if let Some(items) = &strokes {
+        operations.push(set("strokes", json!(items)));
+        requested.push(("strokes", items));
+    }
+    let change = geometry::mod_obj_set_many(&shape.page_id, &shape_id, operations);
+    let back = edit::apply(http, config, &file_id, &revision, &[change])?;
+
+    let stored = files::find_shape_object(&back.file, &shape_id)?;
+    let verified = stored.is_some_and(|object| {
+        requested.iter().all(|(attr, items)| {
+            object
+                .get(*attr)
+                .is_some_and(|value| *value == Value::Array((*items).clone()))
+        })
+    });
+    Ok(json!({
+        "fileId": back.revision.id,
+        "shapeId": shape_id,
+        "pageId": shape.page_id,
+        "fills": fills,
+        "strokes": strokes,
+        "verified": verified,
+        "revnBefore": revision.revn,
+        "revnAfter": back.revision.revn,
+    }))
+}
+
+/// Writes opacity, hidden, locked and/or blendMode of one shape (one `mod-obj`
+/// change with one `set` per named property) and verifies them by read-back.
+fn set_shape_properties(
+    http: &dyn PenpotHttp,
+    config: &PenpotConfig,
+    args: &Value,
+) -> Result<Value, PenpotterError> {
+    let args = Args::new("penpot_set_shape_properties", args)?;
+    args.allow(&["fileId", "shapeId", "opacity", "hidden", "locked", "blendMode"])?;
+    let file_id = args.required_string("fileId")?;
+    let shape_id = args.required_string("shapeId")?;
+    let opacity = args.optional_number("opacity")?;
+    if let Some(value) = opacity {
+        if !(0.0..=1.0).contains(&value) {
+            return Err(args.invalid("opacity must be between 0 and 1"));
+        }
+    }
+    let hidden = args.optional_bool("hidden")?;
+    let locked = args.optional_bool("locked")?;
+    let blend_mode = args.optional_string("blendMode")?;
+    if let Some(mode) = &blend_mode {
+        if !BLEND_MODES.contains(&mode.as_str()) {
+            return Err(args.invalid(&format!(
+                "blendMode {mode} is unknown; allowed: {}",
+                BLEND_MODES.join(", ")
+            )));
+        }
+    }
+
+    let mut operations = Vec::new();
+    let mut properties = Map::new();
+    if let Some(value) = opacity {
+        operations.push(set("opacity", json!(value)));
+        properties.insert("opacity".to_string(), json!(value));
+    }
+    if let Some(value) = hidden {
+        operations.push(set("hidden", json!(value)));
+        properties.insert("hidden".to_string(), json!(value));
+    }
+    if let Some(value) = locked {
+        operations.push(set("locked", json!(value)));
+        properties.insert("locked".to_string(), json!(value));
+    }
+    if let Some(value) = &blend_mode {
+        operations.push(set("blendMode", json!(value)));
+        properties.insert("blendMode".to_string(), json!(value));
+    }
+    if operations.is_empty() {
+        return Err(args.invalid(
+            "at least one of opacity, hidden, locked and blendMode is required",
+        ));
+    }
+
+    let before = change::get_file(http, config, &file_id)?;
+    let revision = files::parse_revision(&before)?;
+    let shape = stored_shape(&args, &before, &revision.id, &shape_id)?;
+    let change = geometry::mod_obj_set_many(&shape.page_id, &shape_id, operations);
+    let back = edit::apply(http, config, &file_id, &revision, &[change])?;
+
+    let stored = files::find_shape_object(&back.file, &shape_id)?;
+    let verified = stored.is_some_and(|object| {
+        properties
+            .iter()
+            .all(|(key, value)| object.get(key).is_some_and(|current| current == value))
+    });
+    Ok(json!({
+        "fileId": back.revision.id,
+        "shapeId": shape_id,
+        "pageId": shape.page_id,
+        "properties": Value::Object(properties),
+        "verified": verified,
+        "revnBefore": revision.revn,
+        "revnAfter": back.revision.revn,
+    }))
+}
