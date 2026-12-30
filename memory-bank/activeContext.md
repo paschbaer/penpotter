@@ -111,6 +111,14 @@ previewed and restored.
   findings R2-1..R2-5 (all low/info) fixed — memory-bank line endings and the
   glued F-WT-8 row, `attrs::is_tool` removed, the root-frame refusal pinned for
   both property tools, the reserved-attribute message reworded.
+- Independent review (Review Agent sub-759d13d7, 2026-12-30): 0 high/critical,
+  1 medium (V1 parents-first ordering unpinned) and 5 low + 1 info findings;
+  V1–V7 fixed in a third commit — child-before-parent fixture in page_tools,
+  README Pages wording, registry order matches the catalog,
+  `library::is_tool`/`shapes::is_tool` removed, `json_eq::json_equal` shared by
+  attrs and properties, `place::refuse_root_frame` resolves the root through
+  `files::root_frame_id`, page clone errors go through `args.invalid`; V8
+  accepted (unreachable ToolNotFound arms follow the existing convention).
 
 ## Live findings (design.penpot.app, 2026-12-28)
 

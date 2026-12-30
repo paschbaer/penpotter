@@ -404,6 +404,54 @@ fn duplicate_page_refuses_a_parent_cycle() {
     assert!(support::is_error(&result));
     let text = support::text_of(&result);
     assert!(text.contains("contract.invalid_arguments"), "{text}");
+    assert!(text.contains("penpot_duplicate_page"), "{text}");
     assert!(text.contains("cycle"), "{text}");
     assert_eq!(http.calls().len(), 1, "one read, no write");
+}
+
+/// A page whose object map lists the child before its parent.
+fn pages_child_first() -> Value {
+    json!({
+        PAGE_X: { "name": "Leaf first", "objects": {
+            LEAF_X: {
+                "id": LEAF_X, "type": "rect", "name": "Child",
+                "pageId": PAGE_X, "parentId": PARENT_ID, "frameId": PARENT_ID,
+                "x": 1, "y": 2, "width": 3, "height": 4, "rotation": 0
+            },
+            PARENT_ID: {
+                "id": PARENT_ID, "type": "frame", "name": "Parent",
+                "pageId": PAGE_X, "parentId": ROOT_ID, "frameId": ROOT_ID,
+                "x": 0, "y": 0, "width": 10, "height": 10, "rotation": 0,
+                "shapes": [LEAF_X]
+            },
+            ROOT_ID: { "id": ROOT_ID, "type": "frame", "name": "Root", "shapes": [PARENT_ID] }
+        } },
+        PAGE_B_ID: { "name": "Page 2", "objects": {} }
+    })
+}
+
+#[test]
+fn duplicate_page_adds_a_parent_before_a_child_listed_earlier() {
+    let (_state, http) = stateful(pages_child_first());
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_duplicate_page",
+        &json!({ "fileId": FILE_ID, "pageId": PAGE_X }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let payload = payload(&result);
+    assert_eq!(payload["copiedShapes"], json!(2));
+    assert_eq!(payload["verified"], json!(true));
+
+    let changes = http.calls()[1].body["changes"]
+        .as_array()
+        .expect("changes")
+        .clone();
+    assert_eq!(changes.len(), 3, "add-page plus two add-obj changes");
+    assert_eq!(changes[1]["obj"]["name"], json!("Parent"), "parent first");
+    assert_eq!(changes[2]["obj"]["name"], json!("Child"), "child after");
+    let new_parent = changes[1]["id"].clone();
+    assert_eq!(changes[2]["frame-id"], new_parent);
+    assert_eq!(changes[2]["obj"]["parentId"], new_parent);
 }

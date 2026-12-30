@@ -400,9 +400,9 @@ answer carrying `verified`, `revnBefore` and `revnAfter`.
   (`add-page` plus one cloned `add-obj` per object, parents before children,
   every id fresh, `parentId`/`frameId`/`shapes`/`pageId` remapped; the page's
   own root frame is not copied and every reference to it points at the new
-  page's root frame). A parent cycle or a non-positive size is refused, a page
-  delete refuses the file's only page, and a page that still holds shapes
-  beyond its root frame needs `recursive: true`.
+  page's root frame). A parent cycle is refused, a page delete refuses the
+  file's only page, and a page that still holds shapes beyond its root frame
+  needs `recursive: true`.
 - **Shape types** — `penpot_create_frame` (`type: frame` with an empty `shapes`
   list) and `penpot_create_ellipse` (`type: ellipse`) are the live-proven
   rectangle object with another type; placement, the non-positive size refusal

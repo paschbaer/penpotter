@@ -13,6 +13,7 @@ use crate::config::PenpotConfig;
 use crate::edit;
 use crate::files;
 use crate::geometry;
+use crate::json_eq;
 use crate::place;
 use crate::transport::PenpotHttp;
 
@@ -102,7 +103,7 @@ fn set_shape_fills(
     let before = change::get_file(http, config, &file_id)?;
     let revision = files::parse_revision(&before)?;
     let shape = stored_shape(&args, &before, &revision.id, &shape_id)?;
-    place::refuse_root_frame(&args, &shape)?;
+    place::refuse_root_frame(&args, &before, &shape)?;
     let mut operations = Vec::new();
     let mut requested: Vec<(&str, &Vec<Value>)> = Vec::new();
     if let Some(items) = &fills {
@@ -121,7 +122,7 @@ fn set_shape_fills(
         requested.iter().all(|(attr, items)| {
             object
                 .get(*attr)
-                .is_some_and(|value| *value == Value::Array((*items).clone()))
+                .is_some_and(|value| json_eq::json_equal(value, &Value::Array((*items).clone())))
         })
     });
     Ok(json!({
@@ -192,15 +193,17 @@ fn set_shape_properties(
     let before = change::get_file(http, config, &file_id)?;
     let revision = files::parse_revision(&before)?;
     let shape = stored_shape(&args, &before, &revision.id, &shape_id)?;
-    place::refuse_root_frame(&args, &shape)?;
+    place::refuse_root_frame(&args, &before, &shape)?;
     let change = geometry::mod_obj_set_many(&shape.page_id, &shape_id, operations);
     let back = edit::apply(http, config, &file_id, &revision, &[change])?;
 
     let stored = files::find_shape_object(&back.file, &shape_id)?;
     let verified = stored.is_some_and(|object| {
-        properties
-            .iter()
-            .all(|(key, value)| object.get(key).is_some_and(|current| current == value))
+        properties.iter().all(|(key, value)| {
+            object
+                .get(key)
+                .is_some_and(|current| json_eq::json_equal(current, value))
+        })
     });
     Ok(json!({
         "fileId": back.revision.id,

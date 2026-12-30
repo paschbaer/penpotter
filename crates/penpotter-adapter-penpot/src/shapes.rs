@@ -33,11 +33,6 @@ pub const TOOL_NAMES: [&str; 6] = [
 pub const DEFAULT_LIMIT: usize = 50;
 pub const MAX_LIMIT: usize = 200;
 
-/// Whether `name` is one of the semantic shape tools.
-pub fn is_tool(name: &str) -> bool {
-    TOOL_NAMES.contains(&name)
-}
-
 /// Runs one semantic tool and returns its JSON payload.
 pub fn call(
     http: &dyn PenpotHttp,

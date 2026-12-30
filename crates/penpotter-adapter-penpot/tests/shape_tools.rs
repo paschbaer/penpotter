@@ -133,7 +133,7 @@ fn the_catalog_lists_every_shape_tool_and_its_schema_is_accepted() {
         .filter(|entry| {
             entry["name"]
                 .as_str()
-                .map(shapes::is_tool)
+                .map(|name| shapes::TOOL_NAMES.contains(&name))
                 .unwrap_or(false)
         })
         .collect();

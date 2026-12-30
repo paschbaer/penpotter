@@ -274,3 +274,9 @@ history (snapshot revn 62).
   memory-bank line endings and the glued F-WT-8 row, removed `attrs::is_tool`,
   added the root-frame refusal tests for the property tools and reworded the
   reserved-attribute message. Tests green, clippy clean.
+- 2026-12-30 (independent review, findings V1–V8): fixed V1 (child-before-parent
+  duplicate fixture pins the reordering), V2 (README Pages wording), V3
+  (registry order matches the catalog), V4 (`library::is_tool`/`shapes::is_tool`
+  removed), V5 (`json_eq::json_equal` shared by attrs and properties), V6
+  (root-frame guard resolves through `files::root_frame_id`), V7 (`args.invalid`
+  for page clone errors); V8 accepted. Tests green, clippy clean.

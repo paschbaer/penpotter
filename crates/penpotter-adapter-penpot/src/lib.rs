@@ -30,6 +30,7 @@ pub mod edit;
 pub mod files;
 pub mod geometry;
 pub mod history;
+pub mod json_eq;
 pub mod library;
 pub mod objects;
 pub mod pages;

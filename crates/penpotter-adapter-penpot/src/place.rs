@@ -45,10 +45,20 @@ pub fn target_frame(
     Ok((page_id, frame_id))
 }
 
-/// Refuses the page's root frame (the nil UUID or the page id) as the target of
-/// a shape write: its attributes belong to the page, not to one shape.
-pub fn refuse_root_frame(args: &Args, shape: &files::ShapeRef) -> Result<(), PenpotterError> {
-    if shape.id == shape.page_id || shape.id == files::NIL_FRAME_ID {
+/// Refuses the page's root frame as the target of a shape write: its attributes
+/// belong to the page, not to one shape. The root frame is resolved through
+/// `files::root_frame_id` (nil UUID, page id, or the page's first frame), so all
+/// three answer shapes are covered.
+pub fn refuse_root_frame(
+    args: &Args,
+    file: &Value,
+    shape: &files::ShapeRef,
+) -> Result<(), PenpotterError> {
+    let root = match files::find_page(file, &shape.page_id)? {
+        Some(page) => files::root_frame_id(&shape.page_id, page),
+        None => files::NIL_FRAME_ID.to_string(),
+    };
+    if shape.id == shape.page_id || shape.id == root || shape.id == files::NIL_FRAME_ID {
         return Err(args.invalid(&format!(
             "shape {} is the root frame of page {} and cannot be changed here",
             shape.id, shape.page_id

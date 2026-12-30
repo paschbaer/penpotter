@@ -293,3 +293,39 @@ fn property_tools_refuse_the_page_root_frame() {
         "two reads, no write"
     );
 }
+
+#[test]
+fn set_shape_properties_treats_an_integer_and_a_float_as_the_same_value() {
+    // The fixture stores `opacity: 1` (an integer); the call sends 1.0.
+    let http = Arc::new(RecordingHttp::new(|request: &PenpotRequest| {
+        if request.url.ends_with("/get-file") {
+            return Ok(PenpotResponse {
+                status: 200,
+                body: json!({
+                    "id": FILE_ID,
+                    "revn": 12,
+                    "vern": 3,
+                    "data": { "pagesIndex": { PAGE_ID: {
+                        "name": "Page 1", "objects": objects()
+                    } } }
+                }),
+            });
+        }
+        Ok(PenpotResponse {
+            status: 200,
+            body: json!({ "revn": 13 }),
+        })
+    }));
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_set_shape_properties",
+        &json!({ "fileId": FILE_ID, "shapeId": RECT_ID, "opacity": 1 }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    assert_eq!(
+        payload(&result)["verified"],
+        json!(true),
+        "stored 1 equals sent 1.0"
+    );
+}

@@ -41,11 +41,6 @@ const SECTIONS: [(&str, Section); 4] = [
     ("tokens", Section::Tokens),
 ];
 
-/// Whether `name` is one of this module's tools.
-pub fn is_tool(name: &str) -> bool {
-    TOOL_NAMES.contains(&name)
-}
-
 /// Runs one library tool and returns its JSON payload.
 pub fn call(
     http: &dyn PenpotHttp,

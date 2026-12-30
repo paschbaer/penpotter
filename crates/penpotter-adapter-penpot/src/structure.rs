@@ -61,7 +61,7 @@ fn duplicate_shape(
     let Some(object) = files::find_shape_object(&before, &shape_id)? else {
         return Err(args.invalid(&format!("shape {shape_id} has no object map")));
     };
-    place::refuse_root_frame(&args, &shape)?;
+    place::refuse_root_frame(&args, &before, &shape)?;
     if geometry::has_children(object) {
         return Err(args.invalid(&format!(
             "shape {shape_id} is a {} with children; cloning a subtree is not supported",

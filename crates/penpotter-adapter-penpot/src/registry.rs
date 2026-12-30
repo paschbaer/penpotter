@@ -48,12 +48,12 @@ pub const MODULES: [CompositeModule; 9] = [
         call: structure::call,
     },
     CompositeModule {
-        tools: &attrs::TOOL_NAMES,
-        call: attrs::call,
-    },
-    CompositeModule {
         tools: &snapshot::TOOL_NAMES,
         call: snapshot::call,
+    },
+    CompositeModule {
+        tools: &attrs::TOOL_NAMES,
+        call: attrs::call,
     },
 ];
 

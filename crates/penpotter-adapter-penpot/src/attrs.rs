@@ -17,6 +17,7 @@ use crate::change;
 use crate::config::PenpotConfig;
 use crate::edit;
 use crate::files;
+use crate::json_eq;
 use crate::place;
 use crate::transport::PenpotHttp;
 
@@ -79,7 +80,7 @@ fn set_shape_attr(
             revision.id
         )));
     };
-    place::refuse_root_frame(&args, &shape)?;
+    place::refuse_root_frame(&args, &before, &shape)?;
     let edit = files::mod_obj_set(&shape.page_id, &shape_id, &attr, value.clone());
     let back = edit::apply(http, config, &file_id, &revision, &[edit])?;
 
@@ -92,17 +93,9 @@ fn set_shape_attr(
         "value": value,
         "verified": stored
             .and_then(|object| object.get(attr.as_str()))
-            .is_some_and(|current| values_equal(current, &value)),
+            .is_some_and(|current| json_eq::json_equal(current, &value)),
         "revnBefore": revision.revn,
         "revnAfter": back.revision.revn,
     }))
 }
 
-/// JSON equality with a float tolerance for numbers (a stored `1` and a sent
-/// `1.0` are the same value).
-fn values_equal(current: &Value, wanted: &Value) -> bool {
-    match (current.as_f64(), wanted.as_f64()) {
-        (Some(a), Some(b)) if current.is_number() && wanted.is_number() => (a - b).abs() < 1e-9,
-        _ => current == wanted,
-    }
-}

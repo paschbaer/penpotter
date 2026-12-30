@@ -214,7 +214,7 @@ fn duplicate_page(
         )));
     }
     let new_page_id = files::new_uuid()?;
-    let copies = clone_objects(&page_id, &new_page_id, page_value)?;
+    let copies = clone_objects(&args, &page_id, &new_page_id, page_value)?;
     let mut changes = vec![files::add_page(&new_page_id, &name)];
     for (id, object) in &copies {
         let frame_id = object
@@ -251,6 +251,7 @@ fn duplicate_page(
 /// so every reference to the source root frame is rewritten to the nil-uuid
 /// root frame of the new page.
 fn clone_objects(
+    args: &Args,
     page_id: &str,
     new_page_id: &str,
     page: &Value,
@@ -266,12 +267,12 @@ fn clone_objects(
     }
     let mut references = remap.clone();
     references.insert(root, files::NIL_FRAME_ID.to_string());
-    let ordered = parents_first(page_id, &entries, &remap)?;
+    let ordered = parents_first(args, page_id, &entries, &remap)?;
     let mut out = Vec::with_capacity(entries.len());
     for index in ordered {
         let (old_id, object) = &entries[index];
         let new_id = remap.get(old_id).cloned().ok_or_else(|| {
-            invalid_page(format!("page {page_id}: no fresh id for shape {old_id}"))
+            args.invalid(&format!("page {page_id}: no fresh id for shape {old_id}"))
         })?;
         let mut copy = (*object).clone();
         copy["id"] = json!(new_id);
@@ -307,6 +308,7 @@ fn clone_objects(
 /// A parent cycle is refused: the add-obj changes would name parents that are
 /// not added yet.
 fn parents_first(
+    args: &Args,
     page_id: &str,
     entries: &[(String, &Value)],
     remap: &HashMap<String, String>,
@@ -328,15 +330,10 @@ fn parents_first(
             !ready
         });
         if pending.len() == before {
-            return Err(invalid_page(format!(
+            return Err(args.invalid(&format!(
                 "page {page_id} carries a parent cycle and cannot be duplicated"
             )));
         }
     }
     Ok(ordered)
-}
-
-/// The invalid-arguments error of a page whose objects cannot be cloned.
-fn invalid_page(message: String) -> PenpotterError {
-    PenpotterError::new(ErrorCode::InvalidArguments, message, false)
 }

@@ -45,7 +45,11 @@ fn objects() -> Value {
 }
 
 fn stateful() -> (Arc<Mutex<(u64, Value)>>, Arc<RecordingHttp>) {
-    let state = Arc::new(Mutex::new((12u64, objects())));
+    stateful_with(objects())
+}
+
+fn stateful_with(objects: Value) -> (Arc<Mutex<(u64, Value)>>, Arc<RecordingHttp>) {
+    let state = Arc::new(Mutex::new((12u64, objects)));
     let responder_state = Arc::clone(&state);
     let http = Arc::new(RecordingHttp::new(move |request: &PenpotRequest| {
         let mut state = responder_state.lock().expect("state");
@@ -278,4 +282,39 @@ fn shape_tools_refuse_the_page_root_frame() {
         http.calls().iter().all(|call| call.url.ends_with("/get-file")),
         "two reads, no write"
     );
+}
+
+const ROOT_FALLBACK_ID: &str = "99999999-9999-4999-8999-999999999999";
+
+#[test]
+fn set_shape_attr_refuses_a_root_frame_found_by_the_first_frame_fallback() {
+    // No nil-UUID frame and no frame keyed by the page id: the root frame is
+    // the page's first frame, which the guard must refuse too.
+    let objects = json!({
+        ROOT_FALLBACK_ID: {
+            "id": ROOT_FALLBACK_ID, "type": "frame", "name": "Root",
+            "shapes": [RECT_ID]
+        },
+        RECT_ID: {
+            "id": RECT_ID, "type": "rect", "name": "Leaf",
+            "pageId": PAGE_ID, "parentId": ROOT_FALLBACK_ID, "frameId": ROOT_FALLBACK_ID,
+            "x": 1, "y": 2, "width": 3, "height": 4, "rotation": 0
+        }
+    });
+    let (_state, http) = stateful_with(objects);
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_set_shape_attr",
+        &json!({
+            "fileId": FILE_ID, "shapeId": ROOT_FALLBACK_ID, "attr": "opacity", "value": 0.5
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&result));
+    assert!(
+        support::text_of(&result).contains("root frame"),
+        "{}",
+        support::text_of(&result)
+    );
+    assert_eq!(http.calls().len(), 1, "one read, no write");
 }
