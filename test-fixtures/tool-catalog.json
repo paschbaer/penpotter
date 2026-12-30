@@ -216,7 +216,7 @@
   },
   {
     "name": "penpot_list_shapes",
-    "description": "List the shapes of one Penpot file through a compact projection (page, type and name filter, bounded).",
+    "description": "List the shapes of one Penpot file (page, type and name filters, bounded): id, type, name and page per match. Text, fills/strokes and component-instance flags come from penpot_get_shape with include; colors, typographies, components and token sets from penpot_list_library.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -249,7 +249,7 @@
   },
   {
     "name": "penpot_get_shape",
-    "description": "Read one shape of a Penpot file through a compact projection (identity, placement, box); include names extra detail (text, fills, component) the answer adds.",
+    "description": "Read one shape of a Penpot file: identity, placement and box by default; include adds extra detail — text (text content and typography), fills (fills and strokes) or component (component-instance flags).",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -268,7 +268,7 @@
             "enum": ["text", "fills", "component"]
           },
           "uniqueItems": true,
-          "description": "Optional: extra detail of the shape — text (content and typography), fills (fills and strokes) or component (instance flags). Without it (or with an empty list) the answer stays the compact projection."
+          "description": "Optional: extra detail the answer adds — text (content and typography), fills (fills and strokes) or component (instance flags). Omit it (or pass an empty list) for the compact projection."
         }
       },
       "required": ["fileId", "shapeId"],
@@ -419,7 +419,7 @@
   },
   {
     "name": "penpot_list_library",
-    "description": "Read the library metadata of one Penpot file (get-file): colors, typographies, components and token sets, bounded per section. Token sets are summarised by type, set and item count — the token values stay in the file.",
+    "description": "Read the library metadata of one Penpot file (get-file): colors, typographies, components and token sets, bounded per section. Token sets are summarised by type, set and item count — the token values stay in the file. The library counterpart to penpot_get_shape and penpot_list_shapes.",
     "inputSchema": {
       "type": "object",
       "properties": {

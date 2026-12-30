@@ -170,6 +170,14 @@ F-P7-5 geometry schema admitted a no-op call.
 
 ## Next Actions
 
+0. `feature/tool-discoverability` (uncommitted on top of `8b3342d`): the
+   `initialize` answer now carries `instructions` (`wire::INSTRUCTIONS`) and
+   the catalog descriptions point at `include` and `penpot_list_library` —
+   agents that summarized "only compact projections" read the old
+   descriptions from before the 19:13 restart of the deployed instance. The
+   deployed binary `D:\Tools\penpotter\penpotter-mcp-server.exe` still needs a
+   release rebuild, a swap and a restart to carry the change.
+
 1. Live smoke of `penpot_list_library` (`penpotter-spike list-library <file-id>`)
    and of the shape detail — this session had no network access; the
    component-instance flag names are still unverified against a file that

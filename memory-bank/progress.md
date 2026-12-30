@@ -233,3 +233,12 @@ history (snapshot revn 62).
   `target/release/penpotter-mcp-server.exe` 5.4 MB plus `penpotter-spike.exe`
   and `catalog-dump.exe`). `develop` is local only — `origin/develop` is two
   commits behind (push not requested).
+- 2026-12-29 (`feature/tool-discoverability`): discoverability of the shape
+  detail and the library reader. `wire::INSTRUCTIONS` is sent as the MCP
+  `instructions` field of the `initialize` answer (one source for stdio,
+  streamable HTTP and legacy SSE); the catalog descriptions of
+  `penpot_list_shapes`, `penpot_get_shape` (and `include`) and
+  `penpot_list_library` cross-reference each other instead of opening with
+  "compact projection". README notes the handshake text. Tests: 262 green
+  (new `initialize_announces_the_tool_surface_in_instructions`, red first),
+  clippy clean.

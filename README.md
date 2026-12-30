@@ -168,6 +168,16 @@ are answered; notifications are never answered; undecodable input yields
 `-32700`, a non-object body or a message without a string `method` yields
 `-32600`, unknown methods `-32601`.
 
+The `initialize` answer carries an `instructions` text (`wire::INSTRUCTIONS`, the
+same on stdio, streamable HTTP and the legacy SSE transport) that names what the
+tool surface offers beyond the first sentence of each tool description: shape
+reads are compact by default, `penpot_get_shape` adds text content and typography,
+fills/strokes or component-instance flags when `include` names `text`, `fills` or
+`component`, and `penpot_list_library` reads colors, typographies, components and
+token-set summaries. The catalog descriptions of the three tools point at each
+other the same way, so a client that only reads `tools/list` sees the opt-in detail
+and the library reader too.
+
 ### streamable HTTP
 
 ```bash

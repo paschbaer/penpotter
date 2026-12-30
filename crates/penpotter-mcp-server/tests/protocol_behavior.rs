@@ -43,6 +43,30 @@ fn initialize_echoes_the_protocol_version_and_announces_penpotter() {
 }
 
 #[test]
+fn initialize_announces_the_tool_surface_in_instructions() {
+    let req = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": { "protocolVersion": "2025-06-18" }
+    });
+    let resp = handle_request(&tools(), &dispatcher(), &req).expect("initialize answers");
+    let instructions = resp["result"]["instructions"]
+        .as_str()
+        .expect("initialize carries MCP instructions");
+    assert!(
+        instructions.contains("penpot_get_shape"),
+        "names the shape reader: {instructions}"
+    );
+    assert!(
+        instructions.contains("penpot_list_library"),
+        "names the library reader: {instructions}"
+    );
+    assert!(
+        instructions.contains("include"),
+        "mentions the include selector: {instructions}"
+    );
+}
+
+#[test]
 fn ping_returns_an_empty_result() {
     let req = json!({ "jsonrpc": "2.0", "id": 7, "method": "ping" });
     let resp = handle_request(&tools(), &dispatcher(), &req).expect("ping answers");

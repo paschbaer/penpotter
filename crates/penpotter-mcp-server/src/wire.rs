@@ -15,6 +15,22 @@ use serde_json::{json, Value};
 
 use crate::startup::{SERVER_NAME, SERVER_VERSION};
 
+/// MCP `instructions` of the `initialize` answer: the one place that tells a
+/// client what the tool surface offers beyond the first sentence of each tool
+/// description. Agents summarize a tool list from those descriptions alone —
+/// without this text they report the compact default and miss the opt-in
+/// detail and the library reader.
+pub const INSTRUCTIONS: &str = "penpotter drives Penpot through its REST/RPC API. \
+Shape reads are compact by default: penpot_list_shapes answers id, type, name and page per match; \
+penpot_get_shape answers identity, placement and box and adds extra detail when its include argument \
+names text (text content and typography), fills (fills and strokes) or component (component-instance flags). \
+The library metadata of a file — colors, typographies, components and token sets (summarised by type, set \
+and item count; the token values stay in the file) — is read with penpot_list_library. \
+Each write (penpot_rename_shape, penpot_create_rect, penpot_set_shape_geometry, penpot_delete_shape, and the \
+rename/delete/create/duplicate tools of teams, projects and files) changes Penpot state; geometry and shape \
+writes report whether the change is visible from a read-back.";
+
+
 /// True for notification frames: a `method` with NO `id` key. These are
 /// one-way messages — answering them would corrupt the wire protocol.
 pub fn is_notification(req: &Value) -> bool {
@@ -78,6 +94,7 @@ pub fn handle_request_with_progress(
                 "protocolVersion": req["params"]["protocolVersion"].clone(),
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": SERVER_NAME, "version": SERVER_VERSION },
+                "instructions": INSTRUCTIONS,
             },
         }),
         "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),

@@ -192,20 +192,23 @@
       "riskClass": "workspace_write"
     },
     "test": {
-      "description": "Run the workspace test suite via cargo (debug profile, CARGO_PROFILE_DEV_DEBUG=0).",
-      "type": "process",
-      "executable": "cargo",
-      "args": [
-        "test",
-        "--workspace",
-        "--quiet",
-        "--no-fail-fast"
-      ],
-      "env": {
-        "CARGO_PROFILE_DEV_DEBUG": "0"
+      "description": "Split test gate - Run the Rust test suite via cargo test and record the failed test names for the next phase. --no-fail-fast so a failing test binary never truncates the report of the binaries after it.",
+      "type": "test_suite",
+      "runner": "cargo-test",
+      "command": {
+        "executable": "cargo",
+        "args": [
+          "test",
+          "--workspace",
+          "--quiet",
+          "--no-fail-fast"
+        ],
+        "env": {
+          "CARGO_PROFILE_DEV_DEBUG": "0"
+        }
       },
       "required": true,
-      "timeoutSeconds": 1200,
+      "timeoutSeconds": 1800,
       "riskClass": "workspace_write",
       "validation": {
         "protocolRequestMustSucceed": true,
