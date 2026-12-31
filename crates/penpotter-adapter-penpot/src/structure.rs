@@ -70,10 +70,19 @@ fn duplicate_shape(
             revision.id
         )));
     };
-    if files::find_shape_object(&before, &shape_id)?.is_none() {
+    let Some(shape_object) = files::find_shape_object(&before, &shape_id)? else {
         return Err(args.invalid(&format!("shape {shape_id} has no object map")));
-    }
+    };
     place::refuse_root_frame(&args, &before, &shape)?;
+    // A component main cannot be cloned verbatim: the copy would claim the
+    // same component as its main instance, which Penpot refuses with a bare
+    // `referential-integrity` error. Penpot's own UI creates a new component
+    // from the copy instead (proved live 2026-12-31).
+    if shape_object.get("mainInstance").and_then(Value::as_bool) == Some(true) {
+        return Err(args.invalid(&format!(
+            "shape {shape_id} is the main instance of a component: duplicating it would create a new component, which this tool does not do"
+        )));
+    }
     let name = match wanted_name {
         Some(name) => name,
         None => format!("{} copy", shape.name),
@@ -85,6 +94,20 @@ fn duplicate_shape(
     }
 
     let subtree = subtree_ids(&before, &shape);
+    // A component main anywhere in the subtree cannot be cloned verbatim
+    // either: the copy would be a second main of the same component, which
+    // Penpot refuses with a bare `referential-integrity` error.
+    for id in &subtree {
+        if files::find_shape_object(&before, id)?
+            .and_then(|object| object.get("mainInstance"))
+            .and_then(Value::as_bool)
+            == Some(true)
+        {
+            return Err(args.invalid(&format!(
+                "the subtree of {shape_id} contains the component main instance {id}: duplicating it would create a new component, which this tool does not do"
+            )));
+        }
+    }
     let copies = clone_subtree(&file_id, &shape_id, &name, &subtree, &before)?;
     let copy_id = copies[0].0.clone();
     let frame_id = copies[0]
@@ -183,11 +206,54 @@ fn clone_subtree(
         remap.insert(id.clone(), files::new_uuid()?);
         objects.push(object.clone());
     }
-    let mut out = Vec::with_capacity(subtree.len());
+    // A copy stays linked to a component only when it is an instance head
+    // (`componentId`) or sits under one inside the copied subtree: then it is
+    // another instance of the same component (Penpot carries its
+    // `duplicating-component?` flag down the subtree). Every other copied
+    // shape loses all component links (Penpot's `detach-shape`): a copy that
+    // kept `shapeRef` would be a second child of the copy referring to the
+    // same main shape (`duplicate-ref`).
+    // The parent inside the copied subtree comes from the `shapes` walk
+    // (the structural tree Penpot recurses over), not from `parentId`.
+    let mut parent_of: HashMap<String, String> = HashMap::new();
+    for (id, object) in subtree.iter().zip(objects.iter()) {
+        if let Some(children) = object.get("shapes").and_then(Value::as_array) {
+            for child in children {
+                if let Some(child) = child.as_str() {
+                    parent_of.insert(child.to_string(), id.clone());
+                }
+            }
+        }
+    }
+    let mut linked: HashMap<String, bool> = HashMap::new();
+    let mut out = Vec::with_capacity(objects.len());
     for (index, (old_id, object)) in subtree.iter().zip(objects).enumerate() {
         let new_id = remap.get(old_id).cloned().unwrap_or_default();
+        let under_head = parent_of
+            .get(old_id)
+            .and_then(|parent| linked.get(parent))
+            .copied()
+            .unwrap_or(false);
+        let keeps = under_head
+            || object.get("componentId").and_then(Value::as_str).is_some();
+        linked.insert(old_id.clone(), keeps);
         let mut copy = object;
         copy["id"] = json!(new_id);
+        if !keeps {
+            if let Some(map) = copy.as_object_mut() {
+                for key in [
+                    "componentId",
+                    "componentFile",
+                    "componentRoot",
+                    "mainInstance",
+                    "remoteSynced",
+                    "shapeRef",
+                    "touched",
+                ] {
+                    map.remove(key);
+                }
+            }
+        }
         if index == 0 {
             copy["name"] = json!(name);
         }
@@ -278,10 +344,34 @@ fn move_shape(
             parent.kind
         )));
     }
-    let previous_parent = files::find_shape_object(&before, &shape_id)?
+    let shape_object = files::find_shape_object(&before, &shape_id)?;
+    let previous_parent = shape_object
+        .as_ref()
         .and_then(|object| object.get("parentId"))
         .and_then(Value::as_str)
         .map(str::to_string);
+    // Penpot's `valid-move?` gate silently skips a move whose origin or target
+    // parent is inside a component copy, and a move that would nest a
+    // component inside itself (proved live 2026-12-31: HTTP 200, no effect on
+    // the file). Refuse both here instead of sending a change that does
+    // nothing, and before any revision bump.
+    if let Some(old) = previous_parent.as_deref() {
+        if files::find_shape_object(&before, old)?.is_some_and(in_component_copy) {
+            return Err(args.invalid(&format!(
+                "shape {shape_id} is inside a component copy: Penpot keeps the structure of a copy in sync with its main and ignores the move"
+            )));
+        }
+    }
+    if files::find_shape_object(&before, &parent_id)?.is_some_and(in_component_copy) {
+        return Err(args.invalid(&format!(
+            "parent {parent_id} is inside a component copy: Penpot keeps the structure of a copy in sync with its main and ignores the move"
+        )));
+    }
+    if component_nesting_loop(&before, page, &shape_id, &parent_id)? {
+        return Err(args.invalid(&format!(
+            "moving {shape_id} under {parent_id} would nest a component inside itself"
+        )));
+    }
     if let Some(at) = index {
         // `index` counts the insertion slots of the new parent: its children,
         // minus the moved shape itself when it already lives there. An
@@ -340,6 +430,76 @@ fn move_shape(
         payload["index"] = json!(index);
     }
     Ok(payload)
+}
+
+/// Whether `object` is part of a component copy: a shape that carries
+/// `shapeRef` (Penpot's `in-component-copy?`). A main instance and a plain
+/// shape carry none.
+pub fn in_component_copy(object: &Value) -> bool {
+    object.get("shapeRef").and_then(Value::as_str).is_some()
+}
+
+/// The `componentId`s of a shape subtree (the shape and its descendants).
+fn subtree_component_ids(
+    file: &Value,
+    page: &Value,
+    root: &str,
+) -> Result<Vec<String>, PenpotterError> {
+    let mut ids = vec![root.to_string()];
+    ids.extend(files::descendant_ids(page, root));
+    let mut out = Vec::new();
+    for id in ids {
+        if let Some(component) = files::find_shape_object(file, &id)?.and_then(|object| {
+            object
+                .get("componentId")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        }) {
+            out.push(component);
+        }
+    }
+    Ok(out)
+}
+
+/// The `componentId`s of `start` and its ancestors.
+fn ancestor_component_ids(file: &Value, start: &str) -> Result<Vec<String>, PenpotterError> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut current = Some(start.to_string());
+    while let Some(id) = current {
+        if id == files::NIL_FRAME_ID || !seen.insert(id.clone()) {
+            break;
+        }
+        let Some(object) = files::find_shape_object(file, &id)? else {
+            break;
+        };
+        if let Some(component) = object.get("componentId").and_then(Value::as_str) {
+            out.push(component.to_string());
+        }
+        current = object
+            .get("parentId")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+    }
+    Ok(out)
+}
+
+/// Whether moving `shape_id` under `parent_id` would nest a component inside
+/// itself (Penpot's `components-nesting-loop?`): the moved subtree and the
+/// target's ancestor chain name the same component. Penpot ignores such a
+/// move silently.
+fn component_nesting_loop(
+    file: &Value,
+    page: &Value,
+    shape_id: &str,
+    parent_id: &str,
+) -> Result<bool, PenpotterError> {
+    let moved = subtree_component_ids(file, page, shape_id)?;
+    if moved.is_empty() {
+        return Ok(false);
+    }
+    let parents = ancestor_component_ids(file, parent_id)?;
+    Ok(moved.iter().any(|component| parents.contains(component)))
 }
 
 /// The child ids of a shape's `shapes` list, in order.

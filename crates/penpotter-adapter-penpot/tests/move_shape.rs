@@ -147,3 +147,226 @@ fn move_shape_reports_unverified_when_the_old_parent_keeps_the_shape() {
         "the old parent still lists the shape"
     );
 }
+/// A component copy: its root is an instance head (`componentId` +
+/// `componentRoot` + `shapeRef`), its child carries `shapeRef` only; the main
+/// instance is a frame with `componentId` + `mainInstance` (proved live
+/// 2026-12-31 on the scratch file).
+const COPY_ID: &str = "66666666-6666-4666-8666-666666666666";
+const COPY_CHILD_ID: &str = "77777777-7777-4777-8777-777777777777";
+const MAIN_ID: &str = "88888888-8888-4888-8888-888888888888";
+const COMPONENT_ID: &str = "99999999-9999-4999-8999-999999999999";
+
+fn objects_with_component() -> Value {
+    json!({
+        ROOT_ID: {
+            "id": ROOT_ID, "type": "frame", "name": "Root Frame",
+            "shapes": [RECT_ID, FRAME_ID, COPY_ID, MAIN_ID]
+        },
+        RECT_ID: {
+            "id": RECT_ID, "type": "rect", "name": "Rectangle",
+            "pageId": PAGE_ID, "parentId": ROOT_ID, "frameId": ROOT_ID,
+            "x": 10, "y": 20, "width": 30, "height": 40, "rotation": 0
+        },
+        FRAME_ID: {
+            "id": FRAME_ID, "type": "frame", "name": "Card",
+            "pageId": PAGE_ID, "parentId": ROOT_ID, "frameId": ROOT_ID,
+            "x": 0, "y": 0, "width": 100, "height": 80, "rotation": 0,
+            "shapes": [CHILD_ID]
+        },
+        CHILD_ID: {
+            "id": CHILD_ID, "type": "rect", "name": "Dot",
+            "pageId": PAGE_ID, "parentId": FRAME_ID, "frameId": FRAME_ID,
+            "x": 5, "y": 5, "width": 10, "height": 10, "rotation": 0
+        },
+        COPY_ID: {
+            "id": COPY_ID, "type": "frame", "name": "Card copy",
+            "pageId": PAGE_ID, "parentId": ROOT_ID, "frameId": ROOT_ID,
+            "x": 200, "y": 0, "width": 100, "height": 80, "rotation": 0,
+            "componentId": COMPONENT_ID, "componentFile": FILE_ID,
+            "componentRoot": true, "shapeRef": MAIN_ID,
+            "shapes": [COPY_CHILD_ID]
+        },
+        COPY_CHILD_ID: {
+            "id": COPY_CHILD_ID, "type": "rect", "name": "Dot",
+            "pageId": PAGE_ID, "parentId": COPY_ID, "frameId": COPY_ID,
+            "x": 5, "y": 5, "width": 10, "height": 10, "rotation": 0,
+            "shapeRef": CHILD_ID
+        },
+        MAIN_ID: {
+            "id": MAIN_ID, "type": "frame", "name": "Card",
+            "pageId": PAGE_ID, "parentId": ROOT_ID, "frameId": ROOT_ID,
+            "x": 400, "y": 0, "width": 100, "height": 80, "rotation": 0,
+            "componentId": COMPONENT_ID, "componentFile": FILE_ID,
+            "componentRoot": true, "mainInstance": true, "shapes": []
+        }
+    })
+}
+
+fn refusal(http: &Arc<RecordingHttp>, shape_id: &str, parent_id: &str) -> String {
+    let result = support::dispatcher(Arc::clone(http)).call(
+        "penpot_move_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": shape_id, "parentId": parent_id }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&result), "{}", support::text_of(&result));
+    assert_eq!(http.calls().len(), 1, "one read, no write");
+    support::text_of(&result)
+}
+
+/// Penpot's `valid-move?` gate silently skips a move whose origin or target
+/// parent is inside a component copy; the tool refuses it before any request.
+#[test]
+fn move_shape_refuses_a_move_inside_or_into_a_component_copy() {
+    let text = refusal(
+        &Arc::new(RecordingHttp::ok(file(12, objects_with_component()))),
+        COPY_CHILD_ID,
+        FRAME_ID,
+    );
+    assert!(text.contains("contract.invalid_arguments"), "{text}");
+    assert!(
+        text.contains(&format!("shape {COPY_CHILD_ID} is inside a component copy")),
+        "{text}"
+    );
+
+    let text = refusal(
+        &Arc::new(RecordingHttp::ok(file(12, objects_with_component()))),
+        RECT_ID,
+        COPY_ID,
+    );
+    assert!(
+        text.contains(&format!("parent {COPY_ID} is inside a component copy")),
+        "{text}"
+    );
+}
+
+/// Moving a copy of a component under that component's main instance would
+/// nest the component inside itself; Penpot ignores such a move silently.
+#[test]
+fn move_shape_refuses_a_component_nesting_loop() {
+    let text = refusal(
+        &Arc::new(RecordingHttp::ok(file(12, objects_with_component()))),
+        COPY_ID,
+        MAIN_ID,
+    );
+    assert!(text.contains("nest a component inside itself"), "{text}");
+}
+
+/// A `mov-objects` handler that reparents the shapes and updates both child
+/// lists, so the read-back can report `verified: true`.
+fn mover() -> Arc<RecordingHttp> {
+    let state = Arc::new(Mutex::new((12u64, objects_with_component())));
+    let responder_state = Arc::clone(&state);
+    Arc::new(RecordingHttp::new(move |request: &PenpotRequest| {
+        let mut state = responder_state.lock().expect("state");
+        if request.url.ends_with("/get-file") {
+            return Ok(PenpotResponse {
+                status: 200,
+                body: file(state.0, state.1.clone()),
+            });
+        }
+        for change in &support::changes_of(request) {
+            assert_eq!(change["type"], json!("mov-objects"));
+            let parent_id = change["parent-id"].as_str().expect("parent id").to_string();
+            let ids: Vec<String> = change["shapes"]
+                .as_array()
+                .expect("shapes")
+                .iter()
+                .filter_map(|id| id.as_str().map(str::to_string))
+                .collect();
+            let objects = state.1.as_object_mut().expect("objects");
+            for id in &ids {
+                let old = objects[id]
+                    .get("parentId")
+                    .and_then(Value::as_str)
+                    .expect("old parent")
+                    .to_string();
+                if let Some(list) = objects
+                    .get_mut(&old)
+                    .and_then(|parent| parent.get_mut("shapes"))
+                    .and_then(Value::as_array_mut)
+                {
+                    list.retain(|child| child.as_str() != Some(id.as_str()));
+                }
+                let shape = objects.get_mut(id).expect("moved shape");
+                shape["parentId"] = json!(parent_id);
+                shape["frameId"] = json!(parent_id);
+            }
+            let list = objects
+                .get_mut(&parent_id)
+                .and_then(|parent| parent.get_mut("shapes"))
+                .and_then(Value::as_array_mut)
+                .expect("parent shapes");
+            list.extend(ids.iter().map(|id| json!(id)));
+        }
+        state.0 += 1;
+        Ok(PenpotResponse {
+            status: 200,
+            body: json!({ "revn": state.0 }),
+        })
+    }))
+}
+
+/// An instance root moved between two plain frames is a legal move (no copy
+/// boundary is crossed) and is verified like any other move.
+#[test]
+fn move_shape_moves_a_component_instance_between_plain_frames() {
+    let http = mover();
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_move_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": COPY_ID, "parentId": FRAME_ID }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    assert_eq!(payload(&result)["verified"], json!(true));
+    assert_eq!(payload(&result)["previousParentId"], json!(ROOT_ID));
+    assert_eq!(http.calls().len(), 3, "read -> mov-objects -> read");
+}
+
+/// A plain shape may move into a component main (that is editing the main)
+/// and the main itself may move between plain parents: neither crosses a copy
+/// boundary.
+#[test]
+fn move_shape_allows_a_plain_shape_into_a_main_and_the_main_between_frames() {
+    let http = mover();
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_move_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": RECT_ID, "parentId": MAIN_ID }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    assert_eq!(payload(&result)["verified"], json!(true));
+
+    let http = mover();
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_move_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": MAIN_ID, "parentId": FRAME_ID }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    assert_eq!(payload(&result)["verified"], json!(true));
+}
+
+/// A `parentId` cycle (writable through `penpot_set_shape_attr`) must end the
+/// ancestor walk instead of looping forever.
+#[test]
+fn move_shape_terminates_on_a_parent_id_cycle() {
+    let mut objects = objects_with_component();
+    objects[FRAME_ID]["parentId"] = json!(CHILD_ID);
+    objects[CHILD_ID]["parentId"] = json!(FRAME_ID);
+    let http = Arc::new(RecordingHttp::ok(file(12, objects)));
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_move_shape",
+        &json!({ "fileId": FILE_ID, "shapeId": COPY_ID, "parentId": FRAME_ID }),
+        &json!({}),
+        None,
+    );
+    // The read-only fake never applies the change, so the read-back reports
+    // verified false — what matters is that the call returns.
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    assert_eq!(payload(&result)["verified"], json!(false));
+    assert_eq!(http.calls().len(), 3, "read -> mov-objects -> read");
+}

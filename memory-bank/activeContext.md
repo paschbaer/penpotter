@@ -356,11 +356,38 @@ F-P7-5 geometry schema admitted a no-op call.
   session was not connected, so the rotation convention is proven from
   Penpot's source plus the read-back, not from a canvas screenshot.
 
+## Component boundaries (feature/structure-edge-cases, 2026-12-31)
+
+- Built a component in the scratch file through the change protocol
+  (`add-component`, `mod-obj` sets of `component-root`/`component-id`/
+  `component-file`/`main-instance`, then one `add-obj` for the copy root and one
+  for its child) to exercise the component boundaries of `penpot_move_shape`,
+  `penpot_duplicate_shape` and `penpot_create_group`.
+- Live-proven 2026-12-31: frame-in-frame move, instance root moved between
+  plain frames, plain shape moved into a component main, component main moved
+  into a frame and a cloned instance all `verified: true`; a move into a copy,
+  out of a copy and a copy under its own main are silent no-ops
+  (`valid-move?`), and duplicating a component main answers HTTP 400
+  `referential-integrity`.
+- Code: `structure::in_component_copy` + `component_nesting_loop`; local
+  refusals in `move_shape` (copy boundary, nesting loop), `create_group`
+  (shared parent inside a copy) and `duplicate_shape` (component main);
+  `clone_subtree` detaches non-head copies (`componentId`, `componentFile`,
+  `componentRoot`, `mainInstance`, `remoteSynced`, `shapeRef`, `touched`) and
+  keeps the component link per shape (an instance head, or a shape under one in
+  the copied subtree); a subtree that contains a component main is refused.
+  Tests in `tests/move_shape.rs`, `tests/group_verification.rs`,
+  `tests/structure_attrs.rs`, `tests/duplicate_component.rs`.
+- Open follow-up: F-WT-13 (duplicate-main creates a new component in Penpot's
+  UI — not supported, refused locally).
+- Scratch file restored to snapshot `48990264-…` (revn 216, 2099 shapes).
+
 ## Next Actions
-0. `feature/007-write-tools` is local only (not merged, not pushed): it
-   carries the first fourteen write tools, the second round and this third
-   round. Merging into `develop` (rebase) and swapping the deployed binary in
-   `D:\Tools\penpotter` are pending — ask the operator.
+0. `feature/007-write-tools` was merged into `develop` fast-forward
+   (2026-12-31, `358e1a5`, branch deleted) and release binaries were built.
+   `feature/structure-edge-cases` (component boundaries) is local only —
+   commit, then merge into `develop`; swapping the deployed binary in
+   `D:\Tools\penpotter` is pending — ask the operator.
 1. Optional: a visual check of a rotated shape in the Penpot canvas when a
    Penpot MCP plugin session (or the operator) is available — the stored
    geometry already matches Penpot's own rotation pipeline.

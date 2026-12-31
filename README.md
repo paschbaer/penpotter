@@ -469,7 +469,22 @@ answer carrying `verified`, `revnBefore` and `revnAfter`.
   as the shape to move; a shape cannot become its own parent, a descendant of
   the shape is refused as the new parent and the new parent must be a frame,
   group or bool (moving a shape to the page's root frame is the "send to top
-  level" move). "Batch" is how the tools above already write: one change
+  level" move). Component boundaries follow Penpot's own move gate
+  (`valid-move?`, proved live 2026-12-31 on a scratch component whose main,
+  instance and child were created through the change protocol): a component
+  main, an instance root and a plain shape move between plain parents, and a
+  plain shape can move into a component main. A move whose origin or target
+  parent is inside a component copy (`shapeRef`), and a move that would nest a
+  component inside itself (a copy of a component under that component's main),
+  are skipped silently by Penpot, and both are refused with
+  `contract.invalid_arguments` before any write, as is `penpot_create_group`
+  for shapes inside a copy. `penpot_duplicate_shape` of an instance root keeps
+  the component link on the copies (another instance of the same component);
+  copying a shape that is merely inside a copy detaches the copy (drops
+  `shapeRef`, `touched` and the component attributes, like Penpot's
+  `detach-shape`); the main instance of a component is refused because
+  duplicating it in Penpot's UI creates a new component.
+  "Batch" is how the tools above already write: one change
   with several `set` operations, or several `add-obj` changes — there is no
   raw multi-change tool.
 - **Rotation** — `penpot_set_shape_rotation` writes the angle together with
@@ -503,7 +518,14 @@ The live run against the deployment (2026-12-30 and 2026-12-31, scratch file
 `e7772416-…`, snapshot `48990264-…` restored afterwards) exercised every tool
 of this round: path, group, image (multipart upload), rotation, move, subtree
 clone, the keyword-typed stroke and gradient fills and the snapshot restore —
-all answered `verified: true`. Payload lessons baked in: reparenting is one
+all answered `verified: true`. A component (main instance, copy and child
+built through the change protocol) then exercised the component boundaries:
+a frame inside a frame, an instance root moved between plain frames and a
+cloned instance answered `verified: true`; moves into a copy, out of a copy
+and a copy under its own main were proven to be silent no-ops of Penpot
+(`valid-move?`), and duplicating a component main was proven to fail with a
+bare `referential-integrity` error — the tools now refuse those before any
+write. Payload lessons baked in: reparenting is one
 **Transit-encoded** `mov-objects` change (a JSON-encoded change is accepted
 but has no effect, and a JSON string is not a UUID to Penpot's validator); a
 cloned subtree travels parents-first in **one** `update-file` call because

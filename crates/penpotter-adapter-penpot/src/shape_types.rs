@@ -284,6 +284,17 @@ fn create_group(
     }
     let parent_id = parent_id.unwrap_or_else(|| files::NIL_FRAME_ID.to_string());
     let page_id = page_id.unwrap_or_default();
+    // Penpot's `valid-move?` gate silently skips a `mov-objects` whose moved
+    // shapes or target parent are inside a component copy (proved live
+    // 2026-12-31): the group would be added without its children. Refuse
+    // before the first write.
+    if files::find_shape_object(&before, &parent_id)?
+        .is_some_and(structure::in_component_copy)
+    {
+        return Err(args.invalid(&format!(
+            "shapeIds share the parent {parent_id}, which is inside a component copy: Penpot keeps the structure of a copy in sync with its main and ignores the move"
+        )));
+    }
     let rect = RectBox {
         x: min_x,
         y: min_y,

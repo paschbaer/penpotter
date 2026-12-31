@@ -251,6 +251,17 @@ For every lesson, include:
   locally).
 - **Status:** Validated
 
+### Penpot's `valid-move?` gate silently skips moves that cross a component boundary
+
+- **Date:** 2026-12-31
+- **Context:** `penpot_move_shape` and `penpot_create_group` on shapes of a component; the component (main instance, copy, child) was built in the scratch file through the change protocol: `add-component` ({id, name, path, main-instance-id, main-instance-page}), `mod-obj` sets of `component-root` / `component-id` / `component-file` / `main-instance` on the main frame, then one `add-obj` for the copy root (with `shape-ref`, `component-id`, `component-file`, `component-root`) and one for its child (with `shape-ref` only).
+- **Observation:** a frame inside a frame, an instance root moved between plain frames, a plain shape moved into a component main, the main moved into a frame and a cloned instance all answered `verified: true`. A move into a copy, out of a copy, and a copy under its own main answered HTTP 200 with a `lagged` entry and changed nothing (`verified: false`). Cloning a component main answered HTTP 400 `referential-integrity` with a hint and no detail.
+- **Root cause:** `app.common.files.changes/valid-move?` refuses (returns false and `mov-objects` leaves the objects untouched) when the moved shape's parent or the target parent carries `shape-ref` (a component copy) — unless `allow-altering-copies` is set — and when the moved subtree and the target's ancestor chain share a `component-id` (`cfh/components-nesting-loop?`). The frontend's `relocate-shapes` never sets `allow-altering-copies` either, so the UI cannot make those moves. A cloned main keeps `mainInstance` and the same `component-id`, so its copy fails `check-component-main-head` (`invalid-main-instance-id`); Penpot's UI creates a new component (`add-component`) from the copy instead.
+- **Lesson:** the component model in the file answer: a copy = every shape carries `shapeRef`, the copy root also `componentId` + `componentFile` + `componentRoot` (`true`); a main = another shape with `mainInstance` + `componentId` + `componentFile` + `componentRoot` and no `shapeRef`. A cloned subtree keeps the component link per shape: a copied shape keeps it when it is an instance head (`componentId`) or sits under one inside the copied subtree (Penpot's `duplicating-component?`); every other copied shape is detached (`detach-shape`: drop `componentId`, `componentFile`, `componentRoot`, `mainInstance`, `remoteSynced`, `shapeRef`, `touched`) — a kept `shapeRef` would make two children of the copy refer to the same main shape (`duplicate-ref`). A subtree that contains a component main (`mainInstance`) is refused: its copy would be a second main of the same component.
+- **Action:** `structure::in_component_copy`, `component_nesting_loop`, `clone_subtree` (linked vs detached); local `contract.invalid_arguments` refusals in `move_shape`, `duplicate_shape` and `create_group` before any write; tests in `tests/move_shape.rs`, `tests/group_verification.rs`, `tests/structure_attrs.rs`, `tests/duplicate_component.rs`.
+- **Evidence:** live 2026-12-31, scratch file (revn 195 → 215, snapshot restored to revn 216, 2099 shapes): frame-in-frame 198 → 199, instance move 204 → 205, plain → main 208 → 209, main → frame 209 → 210, instance clone 206 → 207, detached copy of a copy's child 214 → 215 — all `verified: true`; into-copy and out-of-copy moves and the nesting loop `verified: false`; duplicate main HTTP 400 `referential-integrity`.
+- **Status:** Validated
+
 ## Avoid These Mistakes
 
 - **Sending `update-file` to a design file "because the ids are random".** It
@@ -272,6 +283,9 @@ For every lesson, include:
 
 - **Believing HTTP 200 without a read-back.** A JSON-encoded `mov-objects` change (or one naming the wrong `parent-id`) is accepted with a `lagged` entry and changes nothing; every write tool verifies by reading the file back.
 - **Setting `parentId` only inside an `add-obj` object map.** The change's own `frame-id`/`parent-id` win (the object's `parentId` is overwritten, and the id is appended to the named parent's `shapes` list) — a subtree clone names `parent-id`/`frame-id` per copy, parents first, in one call. Likewise an image fill's `fill-image` `width`/`height` are integers — a float is refused by the schema.
+
+- **A `mov-objects` on a shape inside a component copy, or into one, or a copy of a component under its own main.** Penpot's `valid-move?` skips the move silently (HTTP 200, `lagged`, no change — the read-back reads `verified: false`); refuse locally instead of sending it.
+- **Cloning a component main verbatim, or keeping `shapeRef` on a copy of a shape inside a copy.** The first fails with a bare `referential-integrity` error (Penpot's UI creates a new component instead); the second leaves two children of the copy pointing at the same main shape (`duplicate-ref`).
 
 ## Proposed Lessons
 

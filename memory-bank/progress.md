@@ -26,6 +26,20 @@ green (`target/release/{penpotter-mcp-server,penpotter-spike,catalog-dump}.exe`)
 
 ## Completed
 
+- [x] Component boundaries on `feature/structure-edge-cases` (2026-12-31):
+      a component (main, copy, child) built in the scratch file through the
+      change protocol proved that frame-in-frame, instance moves, plain shapes
+      into a main, the main into a frame and a cloned instance all verify,
+      while moves across a component copy boundary and a copy under its own
+      main are silent no-ops of Penpot (`valid-move?`) and duplicating a
+      component main fails with a bare `referential-integrity`; the tools now
+      refuse those locally before any write (`move_shape`, `create_group`,
+      `duplicate_shape`), and `clone_subtree` detaches non-head copies while
+      keeping the link on an instance head (per-shape rule: a copy stays linked
+      when it is a component head or sits under one in the copied subtree, like
+      Penpot's `duplicating-component?`). Scratch snapshot restored
+      (revn 216, 2099 shapes). F-WT-13 opened (duplicate-main creates a new
+      component in Penpot's UI).
 - [x] Write tools round 3 on `feature/007-write-tools` (2026-12-31):
       `penpot_move_shape` and `penpot_create_group` use one Transit-encoded
       `mov-objects` change; `penpot_duplicate_shape` clones a subtree in one

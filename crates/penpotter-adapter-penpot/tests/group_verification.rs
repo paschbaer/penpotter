@@ -117,3 +117,54 @@ fn create_group_reports_unverified_when_the_old_parent_keeps_the_children() {
         "the old parent still lists the children"
     );
 }
+/// Shapes inside a component copy cannot be grouped: Penpot's `valid-move?`
+/// gate silently skips the `mov-objects` of the group's children, so the
+/// tool refuses before the first write instead of leaving an empty group.
+#[test]
+fn create_group_refuses_shapes_inside_a_component_copy() {
+    const COPY_ID: &str = "66666666-6666-4666-8666-666666666666";
+    const MAIN_ID: &str = "77777777-7777-4777-8777-777777777777";
+    const COMPONENT_ID: &str = "88888888-8888-4888-8888-888888888888";
+    let objects = json!({
+        ROOT_ID: {
+            "id": ROOT_ID, "type": "frame", "name": "Root Frame", "shapes": [COPY_ID]
+        },
+        COPY_ID: {
+            "id": COPY_ID, "type": "frame", "name": "Card copy",
+            "pageId": PAGE_ID, "parentId": ROOT_ID, "frameId": ROOT_ID,
+            "x": 0, "y": 0, "width": 100, "height": 80, "rotation": 0,
+            "componentId": COMPONENT_ID, "componentFile": FILE_ID,
+            "componentRoot": true, "shapeRef": MAIN_ID,
+            "shapes": [RECT_ID, OTHER_ID]
+        },
+        RECT_ID: {
+            "id": RECT_ID, "type": "rect", "name": "Rectangle",
+            "pageId": PAGE_ID, "parentId": COPY_ID, "frameId": COPY_ID,
+            "x": 10, "y": 20, "width": 30, "height": 40, "rotation": 0,
+            "shapeRef": MAIN_ID
+        },
+        OTHER_ID: {
+            "id": OTHER_ID, "type": "rect", "name": "Second",
+            "pageId": PAGE_ID, "parentId": COPY_ID, "frameId": COPY_ID,
+            "x": 100, "y": 50, "width": 20, "height": 10, "rotation": 0,
+            "shapeRef": MAIN_ID
+        }
+    });
+    let http = Arc::new(RecordingHttp::ok(json!({
+        "id": FILE_ID, "revn": 12, "vern": 3,
+        "data": { "pagesIndex": { PAGE_ID: { "name": "Page 1", "objects": objects } } }
+    })));
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_create_group",
+        &json!({
+            "fileId": FILE_ID, "name": "Pair", "shapeIds": [RECT_ID, OTHER_ID]
+        }),
+        &json!({}),
+        None,
+    );
+    assert!(support::is_error(&result), "{}", support::text_of(&result));
+    let text = support::text_of(&result);
+    assert!(text.contains("contract.invalid_arguments"), "{text}");
+    assert!(text.contains("inside a component copy"), "{text}");
+    assert_eq!(http.calls().len(), 1, "one read, no write");
+}
