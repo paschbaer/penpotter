@@ -26,7 +26,9 @@ green (`target/release/{penpotter-mcp-server,penpotter-spike,catalog-dump}.exe`)
 
 ## Completed
 
-- [x] Component boundaries on `feature/structure-edge-cases` (2026-12-31):
+- [x] Component boundaries on `feature/structure-edge-cases` (2026-12-31;
+      merged into `develop` fast-forward 2026-12-31, `49fb808`, branch deleted;
+      release binaries rebuilt):
       a component (main, copy, child) built in the scratch file through the
       change protocol proved that frame-in-frame, instance moves, plain shapes
       into a main, the main into a frame and a cloned instance all verify,

@@ -18,10 +18,11 @@ previewed and restored.
   fast-forward 2026-12-29, branch deleted) and the shape detail + library reader
   (`feature/shape-detail-library` merged fast-forward 2026-12-29 to `82e9090`,
   branch deleted; release build green on `develop`).
-- `develop` at `358e1a5`: `feature/007-write-tools` merged fast-forward
-  2026-12-31 (branch deleted); 39 tools, workspace tests green, clippy clean,
-  release binaries rebuilt (2026-12-31, workspace, all features of the
-  README tool table). Not deployed to `D:\Tools\penpotter`.
+- `develop` at `49fb808`: `feature/007-write-tools` (358e1a5) and
+  `feature/structure-edge-cases` (49fb808) merged fast-forward 2026-12-31
+  (both branches deleted); 39 tools, workspace tests green (53 suites),
+  clippy clean, release binaries rebuilt (2026-12-31, workspace). Not
+  deployed to `D:\Tools\penpotter`.
 - `crates/penpotter-adapter-penpot/src/files.rs`: the pure file-model reader
   (`FileRevision`, `pages`, `select_shape`, `find_shape`, `list_shapes`,
   `find_shape_object`, `root_frame_id`, `page_with_root`, `find_page`,
@@ -378,16 +379,17 @@ F-P7-5 geometry schema admitted a no-op call.
   the copied subtree); a subtree that contains a component main is refused.
   Tests in `tests/move_shape.rs`, `tests/group_verification.rs`,
   `tests/structure_attrs.rs`, `tests/duplicate_component.rs`.
+- Merged into `develop` fast-forward 2026-12-31 (`49fb808`, branch deleted).
 - Open follow-up: F-WT-13 (duplicate-main creates a new component in Penpot's
   UI — not supported, refused locally).
 - Scratch file restored to snapshot `48990264-…` (revn 216, 2099 shapes).
 
 ## Next Actions
-0. `feature/007-write-tools` was merged into `develop` fast-forward
-   (2026-12-31, `358e1a5`, branch deleted) and release binaries were built.
-   `feature/structure-edge-cases` (component boundaries) is local only —
-   commit, then merge into `develop`; swapping the deployed binary in
-   `D:\Tools\penpotter` is pending — ask the operator.
+0. `feature/007-write-tools` (`358e1a5`) and `feature/structure-edge-cases`
+   (`49fb808`) were merged into `develop` fast-forward (2026-12-31, branches
+   deleted) and the release binaries were rebuilt. `develop` is local only
+   (not pushed); swapping the deployed binary in `D:\Tools\penpotter` is
+   pending — ask the operator.
 1. Optional: a visual check of a rotated shape in the Penpot canvas when a
    Penpot MCP plugin session (or the operator) is available — the stored
    geometry already matches Penpot's own rotation pipeline.
