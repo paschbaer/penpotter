@@ -1,10 +1,11 @@
 //! Structural shape tools: duplicating a shape subtree, moving a shape to
 //! another parent (and to a position in that parent's child list).
 //!
-//! Duplicating is one `add-obj` change per object of the subtree, parents
-//! before their children: every copy gets a fresh id, the new name goes on the
-//! root copy, and everything else (geometry, fills, text content) travels with
-//! the copy. Moving is one `mov-objects` change.
+//! Duplicating is one `update-file` call of `add-obj` changes, parents before
+//! their children: every copy gets a fresh id, the new name goes on the root
+//! copy, and each `add-obj` carries the copy's final `parent-id`/`frame-id`
+//! and `shapes` list, so the nesting is complete in the same call. Moving is
+//! one Transit-encoded `mov-objects` change.
 
 use std::collections::HashMap;
 
@@ -13,6 +14,7 @@ use serde_json::{json, Value};
 
 use crate::args::{Args, NAME_MAX_CHARS};
 use crate::change;
+use crate::changes;
 use crate::config::PenpotConfig;
 use crate::edit;
 use crate::files;
@@ -41,8 +43,14 @@ pub fn call(
     }
 }
 
-/// Copies one leaf shape (`add-obj` with a fresh id) and verifies the copy by
-/// reading the file back.
+/// Copies one shape subtree and verifies the copies by reading the file back.
+///
+/// The copies travel parents-first in ONE `update-file` call: every `add-obj`
+/// carries the copy's final `parent-id` and `frame-id` plus its final `shapes`
+/// list. Penpot stores the parent from those change fields and registers each
+/// copy in that parent's `shapes` list — a parent added earlier in the same
+/// call exists already — so no second nesting call is needed (proved live
+/// 2026-12-31 on a frame, a group and a leaf inside a group).
 fn duplicate_shape(
     http: &dyn PenpotHttp,
     config: &PenpotConfig,
@@ -86,39 +94,21 @@ fn duplicate_shape(
         .or_else(|| copies[0].1.get("parentId").and_then(Value::as_str))
         .unwrap_or(files::NIL_FRAME_ID)
         .to_string();
-    let root_parent = copies[0]
-        .1
-        .get("parentId")
-        .and_then(Value::as_str)
-        .unwrap_or(files::NIL_FRAME_ID)
-        .to_string();
-    let external_parent = if root_parent != frame_id {
-        let children = files::find_shape_object(&before, &root_parent)?
-            .map(child_ids)
-            .unwrap_or_default();
-        Some((root_parent, children))
-    } else {
-        None
-    };
-    let back = if copies.len() == 1 && external_parent.is_none() {
-        // A leaf directly in its frame: one add-obj and Penpot registers it in
-        // the frame's list.
-        let add = files::add_obj(&copy_id, &shape.page_id, &frame_id, copies[0].1.clone());
-        edit::apply(http, config, &file_id, &revision, &[add])?
-    } else {
-        let frame_children = files::find_shape_object(&before, &frame_id)?
-            .map(child_ids)
-            .unwrap_or_default();
-        let context = SubtreeContext {
-            file_id: &file_id,
-            revision: &revision,
-            page_id: &shape.page_id,
-            frame_id: &frame_id,
-            frame_children,
-            external_parent,
-        };
-        duplicate_subtree(http, config, &context, &copies)?
-    };
+    let adds: Vec<Value> = copies
+        .iter()
+        .map(|(id, object)| {
+            let parent = object
+                .get("parentId")
+                .and_then(Value::as_str)
+                .unwrap_or(frame_id.as_str());
+            let frame = object
+                .get("frameId")
+                .and_then(Value::as_str)
+                .unwrap_or(frame_id.as_str());
+            changes::add_obj_in_parent(id, &shape.page_id, frame, parent, object.clone())
+        })
+        .collect();
+    let back = edit::apply(http, config, &file_id, &revision, &adds)?;
 
     let mut missing = 0usize;
     for (id, expected) in &copies {
@@ -153,6 +143,7 @@ fn duplicate_shape(
         "frameId": frame_id,
         "name": name,
         "copiedShapes": copies.len(),
+        "updateCalls": 1,
         "verified": verified,
         "revnBefore": revision.revn,
         "revnAfter": back.revision.revn,
@@ -224,11 +215,11 @@ fn clone_subtree(
     Ok(out)
 }
 
-/// Reparents one shape and, when `index` is given, places it at that position
-/// of the new parent's `shapes` list: the moved shape, both parents' lists
-/// and the frame are written explicitly (`mod-obj` sets), because Penpot sets
-/// only what a change names. The stored shape and the parent list are
-/// verified by reading the file back.
+/// Reparents one shape with one Transit-encoded `mov-objects` change and
+/// verifies the stored shape and both child lists by reading the file back:
+/// the shape's `parentId`, the new parent's `shapes` list (at `index` when
+/// given) and the old parent's list without the shape. An `index` beyond the
+/// parent's insertion slots is refused before any write.
 fn move_shape(
     http: &dyn PenpotHttp,
     config: &PenpotConfig,
@@ -291,15 +282,34 @@ fn move_shape(
         .and_then(|object| object.get("parentId"))
         .and_then(Value::as_str)
         .map(str::to_string);
+    if let Some(at) = index {
+        // `index` counts the insertion slots of the new parent: its children,
+        // minus the moved shape itself when it already lives there. An
+        // out-of-range index is refused instead of being sent to Penpot, whose
+        // clamping would not match the read-back check below.
+        let children = files::find_shape_object(&before, &parent_id)?
+            .map(child_ids)
+            .unwrap_or_default()
+            .len();
+        let slots = if previous_parent.as_deref() == Some(parent_id.as_str()) {
+            children.saturating_sub(1)
+        } else {
+            children
+        };
+        if at as usize > slots {
+            return Err(args.invalid(&format!(
+                "index {at} is beyond the {slots} insertion slots of parent {parent_id}"
+            )));
+        }
+    }
 
-    let changes = reparent_changes(
-        &before,
+    let change = transit::mov_objects_change(
         &shape.page_id,
         &parent_id,
         std::slice::from_ref(&shape_id),
         index,
-    )?;
-    let back = edit::apply_transit(http, config, &file_id, &revision, &changes)?;
+    );
+    let back = edit::apply_transit(http, config, &file_id, &revision, &[change])?;
 
     let stored = files::find_shape_object(&back.file, &shape_id)?;
     let parent_ok = stored.is_some_and(|object| {
@@ -312,12 +322,17 @@ fn move_shape(
             Some(at) => list.get(at as usize).and_then(Value::as_str) == Some(shape_id.as_str()),
             None => list.iter().any(|id| id.as_str() == Some(shape_id.as_str())),
         });
+    let previous_ok = match previous_parent.as_deref() {
+        Some(old) if old != parent_id => files::find_shape_object(&back.file, old)?
+            .is_none_or(|object| !child_ids(object).iter().any(|child| child == &shape_id)),
+        _ => true,
+    };
     let mut payload = json!({
         "fileId": back.revision.id,
         "shapeId": shape_id,
         "parentId": parent_id,
         "previousParentId": previous_parent,
-        "verified": parent_ok && placed,
+        "verified": parent_ok && placed && previous_ok,
         "revnBefore": revision.revn,
         "revnAfter": back.revision.revn,
     });
@@ -358,180 +373,4 @@ pub fn parent_frame(file: &Value, parent_id: &str) -> Result<String, PenpotterEr
         .and_then(Value::as_str)
         .unwrap_or(files::NIL_FRAME_ID)
         .to_string())
-}
-
-/// The changes that move `shape_ids` under `parent_id`: every moved shape gets
-/// the new `parentId` and the parent's `frameId`, the old parents' `shapes`
-/// lists lose the ids and the new parent's list carries them at `index` (at
-/// the end when no index is given).
-fn reparent_changes(
-    file: &Value,
-    page_id: &str,
-    parent_id: &str,
-    shape_ids: &[String],
-    index: Option<u64>,
-) -> Result<Vec<Value>, PenpotterError> {
-    let frame_id = parent_frame(file, parent_id)?;
-    let mut changes = Vec::new();
-    let mut old_lists: Vec<(String, Vec<String>)> = Vec::new();
-    for id in shape_ids {
-        let Some(object) = files::find_shape_object(file, id)? else {
-            continue;
-        };
-        changes.push(transit::mod_obj_set_transit(
-            page_id,
-            id,
-            &[
-                ("parent-id", transit::uuid(parent_id)),
-                ("frame-id", transit::uuid(&frame_id)),
-            ],
-        ));
-        let old_parent = object
-            .get("parentId")
-            .and_then(Value::as_str)
-            .unwrap_or(files::NIL_FRAME_ID)
-            .to_string();
-        if old_parent == parent_id {
-            continue;
-        }
-        if !old_lists.iter().any(|(parent, _)| *parent == old_parent) {
-            let list = files::find_shape_object(file, &old_parent)?
-                .map(child_ids)
-                .unwrap_or_default();
-            old_lists.push((old_parent.clone(), list));
-        }
-        if let Some((_, list)) = old_lists
-            .iter_mut()
-            .find(|(parent, _)| *parent == old_parent)
-        {
-            list.retain(|child| child != id);
-        }
-    }
-    for (old_parent, list) in &old_lists {
-        if files::find_shape_object(file, old_parent)?.is_some() {
-            changes.push(transit::mod_obj_set_transit(
-                page_id,
-                old_parent,
-                &[("shapes", transit::uuid_list(list))],
-            ));
-        }
-    }
-    let parent = files::find_shape_object(file, parent_id)?
-        .cloned()
-        .unwrap_or(Value::Null);
-    let mut list = child_ids(&parent);
-    list.retain(|child| !shape_ids.contains(child));
-    match index {
-        Some(at) => {
-            let position = (at as usize).min(list.len());
-            for (offset, id) in shape_ids.iter().enumerate() {
-                list.insert((position + offset).min(list.len()), id.clone());
-            }
-        }
-        None => list.extend(shape_ids.iter().cloned()),
-    }
-    changes.push(transit::mod_obj_set_transit(
-        page_id,
-        parent_id,
-        &[("shapes", transit::uuid_list(&list))],
-    ));
-    Ok(changes)
-}
-
-/// Adds a cloned subtree: every copy is added flat into the target frame
-/// (`add-obj`, which registers it there), then one Transit change set rebuilds
-/// the nesting: every container copy lists its copied children, every nested
-/// copy gets its copied parent, the frame lists only the top-level copies and
-/// a parent outside the subtree lists the root copy. The fix-up set travels in
-/// one `update-file` call, so Penpot tests the referential integrity of the
-/// finished state.
-/// The fixed context of one subtree clone: the file read, the page, the target
-/// frame, the frame's children before the clone and — when the duplicated
-/// shape sits in a group — that parent and its children.
-struct SubtreeContext<'a> {
-    file_id: &'a str,
-    revision: &'a files::FileRevision,
-    page_id: &'a str,
-    frame_id: &'a str,
-    frame_children: Vec<String>,
-    external_parent: Option<(String, Vec<String>)>,
-}
-
-fn duplicate_subtree(
-    http: &dyn PenpotHttp,
-    config: &PenpotConfig,
-    context: &SubtreeContext<'_>,
-    copies: &[(String, Value)],
-) -> Result<edit::ReadBack, PenpotterError> {
-    let page_id = context.page_id;
-    let frame_id = context.frame_id;
-    let mut adds = Vec::with_capacity(copies.len());
-    for (id, object) in copies {
-        let mut flat = object.clone();
-        flat["parentId"] = json!(frame_id);
-        flat["frameId"] = json!(frame_id);
-        if flat.get("shapes").is_some() {
-            flat["shapes"] = json!([]);
-        }
-        adds.push(files::add_obj(id, page_id, frame_id, flat));
-    }
-    let after_add = edit::apply(http, config, context.file_id, context.revision, &adds)?;
-
-    let mut fixups: Vec<Value> = Vec::new();
-    let mut top_level: Vec<String> = Vec::new();
-    for (id, object) in copies {
-        let parent = object
-            .get("parentId")
-            .and_then(Value::as_str)
-            .unwrap_or(files::NIL_FRAME_ID)
-            .to_string();
-        if parent == frame_id {
-            top_level.push(id.clone());
-        } else {
-            let nested_frame = object
-                .get("frameId")
-                .and_then(Value::as_str)
-                .unwrap_or(frame_id);
-            fixups.push(transit::mod_obj_set_transit(
-                page_id,
-                id,
-                &[
-                    ("parent-id", transit::uuid(&parent)),
-                    ("frame-id", transit::uuid(nested_frame)),
-                ],
-            ));
-        }
-        if let Some(children) = object.get("shapes").and_then(Value::as_array) {
-            if !children.is_empty() {
-                let ids: Vec<String> = children
-                    .iter()
-                    .filter_map(|child| child.as_str().map(str::to_string))
-                    .collect();
-                fixups.push(transit::mod_obj_set_transit(
-                    page_id,
-                    id,
-                    &[("shapes", transit::uuid_list(&ids))],
-                ));
-            }
-        }
-    }
-    let mut frame_list = context.frame_children.clone();
-    frame_list.extend(top_level);
-    fixups.push(transit::mod_obj_set_transit(
-        page_id,
-        frame_id,
-        &[("shapes", transit::uuid_list(&frame_list))],
-    ));
-    if let Some((parent_id, children)) = &context.external_parent {
-        // The duplicated shape sits in a group outside the subtree: the group
-        // has to list the root copy.
-        let mut list = children.clone();
-        list.push(copies[0].0.clone());
-        fixups.push(transit::mod_obj_set_transit(
-            page_id,
-            parent_id,
-            &[("shapes", transit::uuid_list(&list))],
-        ));
-    }
-    edit::apply_transit(http, config, context.file_id, &after_add.revision, &fixups)
 }

@@ -82,19 +82,90 @@ fn transit_value_encodes_enums_ids_and_nesting() {
 }
 
 #[test]
-fn mod_obj_set_transit_carries_uuid_lists() {
-    let change = transit::mod_obj_set_transit(
+fn transit_value_encodes_every_keyword_typed_enum_attribute() {
+    let value = json!({
+        "stroke-style": "dashed",
+        "strokeCapStart": "round",
+        "stroke-cap-end": "square-marker"
+    });
+    let text = transit::value(&value).to_string();
+    assert!(text.contains("\"~:stroke-style\""), "{text}");
+    assert!(text.contains("\"~:dashed\""), "{text}");
+    assert!(text.contains("\"~:stroke-cap-start\""), "{text}");
+    assert!(text.contains("\"~:round\""), "{text}");
+    assert!(text.contains("\"~:stroke-cap-end\""), "{text}");
+    assert!(text.contains("\"~:square-marker\""), "{text}");
+}
+
+#[test]
+fn transit_value_encodes_a_gradient_type_as_a_keyword() {
+    let value = json!({
+        "fill-color-gradient": {
+            "type": "linear",
+            "start-x": 0, "start-y": 0, "end-x": 10, "end-y": 0, "width": 1,
+            "stops": [
+                { "color": "#000000", "offset": 0 },
+                { "color": "#ffffff", "offset": 1 }
+            ]
+        }
+    });
+    let text = transit::value(&value).to_string();
+    assert!(text.contains("\"~:fill-color-gradient\""), "{text}");
+    assert!(text.contains("\"~:type\""), "{text}");
+    assert!(text.contains("\"~:linear\""), "gradient type is a keyword: {text}");
+    assert!(text.contains("\"~:stops\""), "{text}");
+    assert!(text.contains("\"#000000\""), "a stop colour stays a string: {text}");
+}
+
+#[test]
+fn keyword_values_are_validated_against_the_penpot_sets() {
+    assert!(transit::needs_keyword_values(&[json!({"stroke-style": "dotted"})]));
+    assert!(transit::needs_keyword_values(&[json!({
+        "fill-color-gradient": { "type": "radial" }
+    })]));
+    assert!(!transit::needs_keyword_values(&[json!({"fill-color": "#000"})]));
+    assert!(transit::validate_keyword_values(&[json!({"stroke-alignment": "center"})]).is_ok());
+    assert!(transit::validate_keyword_values(&[json!({"stroke-cap-start": null})]).is_ok());
+
+    let error = transit::validate_keyword_values(&[json!({"stroke-style": "wavy"})]).unwrap_err();
+    assert!(error.contains("stroke-style"), "{error}");
+    assert!(error.contains("wavy"), "{error}");
+    assert!(error.contains("dashed"), "names the allowed set: {error}");
+
+    let error = transit::validate_keyword_values(&[json!({
+        "fill-color-gradient": { "type": "conic" }
+    })])
+    .unwrap_err();
+    assert!(error.contains("fill-color-gradient.type"), "{error}");
+
+    let error =
+        transit::validate_keyword_values(&[json!({"fill-color-gradient": { "stops": [] }})])
+            .unwrap_err();
+    assert!(error.contains("required"), "{error}");
+}
+
+#[test]
+fn mov_objects_change_encodes_keywords_uuids_and_the_index() {
+    let change = transit::mov_objects_change(
         "22222222-2222-4222-8222-222222222222",
-        "33333333-3333-4333-8333-333333333333",
-        &[(
-            "shapes",
-            transit::uuid_list(&["44444444-4444-4444-8444-444444444444".to_string()]),
-        )],
+        "44444444-4444-4444-8444-444444444444",
+        &["33333333-3333-4333-8333-333333333333".to_string()],
+        Some(2),
     );
     let text = change.to_string();
-    assert!(text.contains("\"~:shapes\""), "{text}");
-    assert!(
-        text.contains("\"~u44444444-4444-4444-8444-444444444444\""),
-        "{text}"
-    );
+    assert!(text.contains("\"~:type\""), "{text}");
+    assert!(text.contains("\"~:mov-objects\""), "{text}");
+    assert!(text.contains("\"~u22222222-2222-4222-8222-222222222222\""), "{text}");
+    assert!(text.contains("\"~u44444444-4444-4444-8444-444444444444\""), "{text}");
+    assert!(text.contains("\"~u33333333-3333-4333-8333-333333333333\""), "{text}");
+    assert!(text.contains("\"~:index\""), "{text}");
+
+    let without = transit::mov_objects_change(
+        "22222222-2222-4222-8222-222222222222",
+        "44444444-4444-4444-8444-444444444444",
+        &["33333333-3333-4333-8333-333333333333".to_string()],
+        None,
+    )
+    .to_string();
+    assert!(!without.contains("index"), "{without}");
 }

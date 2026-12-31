@@ -143,15 +143,112 @@ For every lesson, include:
   tools (design.penpot.app, 2026-12-30)"; `penpotter-spike probe-shapes`.
 - **Status:** Validated
 
-### Penpot validates id-valued change attributes as UUIDs — reparenting needs a Transit body
+### `mov-objects` reparents only in its Transit form (a JSON change has no effect)
 
-- **Date:** 2026-12-30
-- **Context:** Implementing reparenting (`penpot_move_shape`) and group creation against the live deployment.
-- **Observation:** A JSON `mod-obj set` of `parentId`/`frameId` strings is refused with `assertion (invalid shape found …)` (`:app.common.schema/uuid`); the accepted `mov-objects` change (schema `parent-id` + `shapes`) returned HTTP 200 but changed neither `parentId` nor the parents' `shapes` lists. `add-obj` objects with string ids work (the shape decoder converts them), and `add-obj` registers the new object in its parent's `shapes` list.
-- **Root cause:** Penpot's JSON decoder converts ids inside a shape object (`decode_shape`) but not inside a change attribute value; `mov-objects` is a reorder change for shapes already in the container, not a reparent.
-- **Lesson:** Write reparenting as a Transit `mod-obj` change set with `~u` codes (`~:parent-id`, `~:frame-id`, `~:shapes` as an array of `~u`), plus both parents' `shapes` lists. When validation refuses a payload, the bounded `explain` excerpt in the tool error names the failing schema path.
-- **Action:** `structure::reparent_changes`, `transit::mod_obj_set_transit`; tests in `tests/structure_attrs.rs` and `tests/shape_type_tools.rs`.
-- **Evidence:** live run 2026-12-30: `penpot_move_shape` revn 163 → 164, `penpot_create_group` revn 164 → 166, both `verified: true`.
+- **Date:** 2026-12-31 (supersedes the 2026-12-30 conclusion that `mov-objects` cannot reparent)
+- **Context:** `penpot_move_shape` / `penpot_create_group` against the live deployment.
+- **Observation:** The live malli schema names the `mov-objects` change as
+  `{:type :mov-objects, :page-id uuid?, :parent-id uuid (required), :shapes any
+  (required), :index int?, :after-shape any?, ...}`. Sent as JSON (uuids as
+  strings) it answers HTTP 200 with a `lagged` entry and changes nothing. Sent
+  as a **Transit** change (`~:mov-objects`, `~:parent-id` and `~:shapes` as
+  `~u` codes, optional `~:index`) it reparents: the shape's `parentId` and
+  `frameId` follow the new parent, the old parent's `shapes` list loses the
+  ids, the new parent's list gains them in `shapes` order (at `index` when
+  given) — one change can move several shapes, also into a group.
+- **Root cause:** the change's `:shapes` is a collection of UUIDs and
+  `:parent-id` a UUID; a JSON body carries strings, which the schema's
+  permissive `:any` on the change map does not coerce, so nothing matches and
+  the change is accepted as a no-op.
+- **Lesson:** a change whose values are all UUIDs/keywords (no records needed)
+  can still require a Transit body. "HTTP 200 with a lagged entry" is not proof
+  of an effect — always read the file back.
+- **Action:** `transit::mov_objects_change`; `structure::move_shape` and
+  `shape_types::create_group` use it; tests in `tests/structure_attrs.rs`,
+  `tests/shape_type_tools.rs`, `tests/encoding.rs`.
+- **Evidence:** live run 2026-12-31: move revn 185 → 187, group revn 187 → 189,
+  all `verified: true`; `tests/encoding.rs::mov_objects_change_encodes_keywords_uuids_and_the_index`.
+- **Status:** Validated
+
+### `add-obj` stores its change `parent-id`/`frame-id` and registers in that parent's list — a subtree clone fits in ONE call
+
+- **Date:** 2026-12-31
+- **Context:** `penpot_duplicate_shape` needed two `update-file` calls (flat adds,
+  then a Transit nesting fix-up) because a single call with nested `parentId`s
+  was rejected with `referential-integrity`.
+- **Observation:** Penpot's `add-obj` overwrites the object map's `parentId`
+  with the change's own `parent-id` (defaulting to `frame-id`) and appends the
+  new id to that parent's `shapes` list; a parent added earlier in the same
+  change vector is already there. Emitting the copies parents-first with their
+  final `parent-id`/`frame-id` and their mapped `shapes` list therefore
+  produces a consistent tree in one call — proven live on a frame, on a group
+  of two rects and on a leaf inside a group (`updateCalls: 1`).
+- **Root cause:** the earlier failure was not a per-change referential check: the
+  `add-obj` changes inherited the wrong parent because the change's `frame-id`
+  won over the object map's nested `parentId`.
+- **Lesson:** when a Penpot change carries both an object map and change-level
+  reference fields, the change fields win. Test the exact nesting against the
+  live instance before adding a second round trip.
+- **Action:** `changes::add_obj_in_parent`; `structure::duplicate_shape` single
+  call; `shape_types::create_group` adds the group with `parent-id` too.
+- **Evidence:** live 2026-12-31 (revn 189 → 190, 3 copies, `verified: true`;
+  leaf in a group revn 190 → 191); `tests/structure_attrs.rs`.
+- **Status:** Validated
+
+### A rotation about the shape centre is stored as a *relative* matrix plus the shape's own box
+
+- **Date:** 2026-12-31
+- **Context:** `penpot_set_shape_rotation` wrote `transform` as the
+  centre-translating matrix `T(c)·R·T(-c)` (e, f ≠ 0) and `selrect` as the
+  bounding box of the rotated corners.
+- **Observation:** Penpot's own pipeline
+  (`app.common.geom.shapes.transforms`: `apply-transform` → `calculate-selrect`
+  → `calculate-transform`, and `transform-matrix`) stores a rotation about the
+  box centre as: `transform` = the pure rotation matrix (`a=cos, b=sin,
+  c=-sin, d=cos`, `e = f = 0`) and its inverse; `points` = the rotated corners
+  about the centre; `selrect` = the shape's own box (unrotated width/height
+  around the same centre, so `x`/`y`/`width`/`height` stay); `rotation` = the
+  angle modulo 360. The renderer builds `translate(centre) · transform ·
+  translate(-centre)`, so a stored `transform` that already carries the centre
+  translation is applied twice and displaces the shape.
+- **Root cause:** the matrix convention was derived from SVG layout alone and
+  the bounding box was assumed to be `selrect`; Penpot keeps the unrotated box
+  as `selrect` and puts the rotation into the relative matrix only.
+- **Lesson:** for any shape geometry Penpot's frontend "recomputes", read the
+  common transform code (`apply-transform*`, `calculate-transform`) before
+  writing the derived attributes by hand; `transform` is relative to the shape
+  centre, not absolute.
+- **Action:** `geometry::rotation_matrix(degrees)`, `rotated_points`,
+  `normalized_rotation`, `rotation_matches`; `tests/rotation_tool.rs`.
+- **Evidence:** live 2026-12-31: 45° on a 120×80 rect (revn 191 → 192,
+  `verified: true`), raw shape shows `transform = {a: cos, b: sin, c: -sin,
+  d: cos, e: 0, f: 0}`, `selrect` unchanged, corners rotated about (100, 90);
+  `penpot_set_shape_geometry` still refuses the rotated shape.
+- **Status:** Validated
+
+### Keyword-typed fill/stroke values are the closed malli schema sets — read them from the `explain`
+
+- **Date:** 2026-12-31
+- **Context:** The Transit fills/strokes encoder converted a fixed allowlist
+  (`stroke-alignment`, `stroke-style`, `stroke-caps`).
+- **Observation:** Sending an unknown key or a wrong enum value makes Penpot's
+  500 `assertion` answer print the whole `StrokeAttrs`/`FillAttrs` map schema:
+  the maps are `:closed true`, and the keyword-typed fields are
+  `stroke-alignment` (`center|inner|outer`), `stroke-style`
+  (`solid|mixed|dashed|dotted`), `stroke-cap-start`/`stroke-cap-end` (arrow and
+  marker names plus `nil`), and the nested `type` of `fill-color-gradient` /
+  `stroke-color-gradient` (`linear|radial`). `stroke-caps` does not exist.
+- **Root cause:** the attribute names were guessed from the UI labels instead of
+  the served schema.
+- **Lesson:** the malli `explain` of a deliberately wrong value is a free,
+  authoritative schema dump — use it for closed maps instead of guessing names
+  (e.g. `stroke-caps` vs `stroke-cap-start`/`stroke-cap-end`).
+- **Action:** `transit::KEYWORD_ATTRS` / `GRADIENT_TYPES` /
+  `validate_keyword_values`; invalid values fail locally with
+  `contract.invalid_arguments`; `tests/property_tools.rs`, `tests/encoding.rs`.
+- **Evidence:** live 2026-12-31 (stroke enums revn 192 → 193, gradient fill
+  revn 193 → 194, `verified: true`; invalid `stroke-style: wavy` refused
+  locally).
 - **Status:** Validated
 
 ## Avoid These Mistakes
@@ -173,7 +270,8 @@ For every lesson, include:
   read-back must be compared in the stored form (`properties::stored_form`) or
   a successful write reports `verified: false`.
 
-- **Adding a cloned subtree directly with nested `parentId`s.** Penpot validates the file's referential integrity after every change: add the copies flat into the target frame first, then rebuild the nesting in a second Transit change set. Likewise an image fill's `fill-image` `width`/`height` are integers — a float is refused by the schema.
+- **Believing HTTP 200 without a read-back.** A JSON-encoded `mov-objects` change (or one naming the wrong `parent-id`) is accepted with a `lagged` entry and changes nothing; every write tool verifies by reading the file back.
+- **Setting `parentId` only inside an `add-obj` object map.** The change's own `frame-id`/`parent-id` win (the object's `parentId` is overwritten, and the id is appended to the named parent's `shapes` list) — a subtree clone names `parent-id`/`frame-id` per copy, parents first, in one call. Likewise an image fill's `fill-image` `width`/`height` are integers — a float is refused by the schema.
 
 ## Proposed Lessons
 

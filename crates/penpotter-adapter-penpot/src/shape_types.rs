@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 
 use crate::args::Args;
 use crate::change;
+use crate::changes;
 use crate::config::PenpotConfig;
 use crate::edit;
 use crate::files;
@@ -222,10 +223,10 @@ fn bounds_of(object: &Value) -> Option<RectBox> {
 }
 
 /// Creates a group around two or more shapes of one parent: one `add-obj`
-/// adds the group (its box is the union of the children's boxes), the children
-/// get the group as their `parentId` (with the parent's `frameId`), the group
-/// lists them in `shapes` and the old parent's list loses them. The stored
-/// group and the children's new parent are verified by reading the file back.
+/// adds the group into that parent (its box is the union of the children's
+/// boxes), then one Transit-encoded `mov-objects` change reparents the
+/// children into the group. The stored group, the children's new parent and
+/// the old parent's list are verified by reading the file back.
 fn create_group(
     http: &dyn PenpotHttp,
     config: &PenpotConfig,
@@ -291,71 +292,18 @@ fn create_group(
     };
     let group_id = files::new_uuid()?;
     let parent_frame = structure::parent_frame(&before, &parent_id)?;
-    // The group is added flat into the frame (Penpot registers it there) and
-    // reparented under `parent_id` when that parent is a group of its own.
     let mut group = group_object(&group_id, &page_id, &parent_frame, &name, rect);
     group["parentId"] = json!(parent_id);
-    let add = files::add_obj(&group_id, &page_id, &parent_frame, group);
+    // `add-obj` registers the group in its parent (`parent-id`, a frame or a
+    // group) and sets its `parentId`/`frameId` from the change fields.
+    let add = changes::add_obj_in_parent(&group_id, &page_id, &parent_frame, &parent_id, group);
     let after_add = edit::apply(http, config, &file_id, &revision, &[add])?;
-    // The reparenting writes id-valued attributes (`parent-id`, `frame-id`,
-    // the `shapes` list): Penpot validates them as UUIDs, so the change goes
-    // out as Transit with `~u` codes — a JSON string is not a UUID there.
-    let mut changes = Vec::new();
-    for id in &shape_ids {
-        changes.push(transit::mod_obj_set_transit(
-            &page_id,
-            id,
-            &[
-                ("parent-id", transit::uuid(&group_id)),
-                ("frame-id", transit::uuid(&parent_frame)),
-            ],
-        ));
-    }
-    changes.push(transit::mod_obj_set_transit(
-        &page_id,
-        &group_id,
-        &[("shapes", transit::uuid_list(&shape_ids))],
-    ));
-    if parent_id == parent_frame {
-        // add-obj appended the group to the parent's list: the children leave it.
-        if let Some(old_parent) = files::find_shape_object(&after_add.file, &parent_id)? {
-            let mut list = structure::child_ids(old_parent);
-            list.retain(|child| !shape_ids.contains(child));
-            changes.push(transit::mod_obj_set_transit(
-                &page_id,
-                &parent_id,
-                &[("shapes", transit::uuid_list(&list))],
-            ));
-        }
-    } else {
-        // add-obj registered the group in the frame: the frame returns to its
-        // earlier children and the parent group lists the new group instead of
-        // the children.
-        changes.push(transit::mod_obj_set_transit(
-            &page_id,
-            &group_id,
-            &[("parent-id", transit::uuid(&parent_id))],
-        ));
-        let frame_children = files::find_shape_object(&before, &parent_frame)?
-            .map(structure::child_ids)
-            .unwrap_or_default();
-        changes.push(transit::mod_obj_set_transit(
-            &page_id,
-            &parent_frame,
-            &[("shapes", transit::uuid_list(&frame_children))],
-        ));
-        let mut list = files::find_shape_object(&before, &parent_id)?
-            .map(structure::child_ids)
-            .unwrap_or_default();
-        list.retain(|child| !shape_ids.contains(child));
-        list.push(group_id.clone());
-        changes.push(transit::mod_obj_set_transit(
-            &page_id,
-            &parent_id,
-            &[("shapes", transit::uuid_list(&list))],
-        ));
-    }
-    let back = edit::apply_transit(http, config, &file_id, &after_add.revision, &changes)?;
+    // The reparenting is one `mov-objects` change: Penpot moves the children
+    // into the group, updates their `parentId`/`frameId` and both child lists.
+    // It travels as Transit (`~u` codes) — a JSON change is accepted but has
+    // no effect on the live deployment.
+    let move_change = transit::mov_objects_change(&page_id, &group_id, &shape_ids, None);
+    let back = edit::apply_transit(http, config, &file_id, &after_add.revision, &[move_change])?;
 
     let stored_group = files::find_shape_object(&back.file, &group_id)?;
     let group_ok = stored_group.is_some_and(|object| {
@@ -363,7 +311,12 @@ fn create_group(
             && object
                 .get("shapes")
                 .and_then(Value::as_array)
-                .is_some_and(|list| list.len() == shape_ids.len())
+                .is_some_and(|list| {
+                    list.len() == shape_ids.len()
+                        && shape_ids.iter().all(|id| {
+                            list.iter().any(|child| child.as_str() == Some(id.as_str()))
+                        })
+                })
     });
     let mut moved = 0usize;
     for id in &shape_ids {
@@ -375,6 +328,12 @@ fn create_group(
             moved += 1;
         }
     }
+    let old_parent_ok = files::find_shape_object(&back.file, &parent_id)?
+        .is_none_or(|object| {
+            !shape_ids
+                .iter()
+                .any(|id| structure::child_ids(object).contains(id))
+        });
     Ok(json!({
         "fileId": back.revision.id,
         "shapeId": group_id,
@@ -386,7 +345,7 @@ fn create_group(
         "width": rect.width,
         "height": rect.height,
         "groupedShapes": shape_ids.len(),
-        "verified": group_ok && moved == shape_ids.len(),
+        "verified": group_ok && moved == shape_ids.len() && old_parent_ok,
         "revnBefore": revision.revn,
         "revnAfter": back.revision.revn,
     }))

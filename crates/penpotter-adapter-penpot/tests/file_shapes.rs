@@ -3,7 +3,7 @@
 
 mod support;
 
-use penpotter_adapter_penpot::files;
+use penpotter_adapter_penpot::{diagnostics, files};
 use serde_json::{json, Value};
 
 const PAGE_ID: &str = "11111111-1111-4111-8111-111111111111";
@@ -108,7 +108,7 @@ fn an_unknown_file_shape_is_reported_with_its_key_inventory() {
     let error = files::pages(&answer).expect_err("shape not understood");
     assert!(error.text().contains("pages-index"), "{}", error.text());
 
-    let lines = files::describe_file(&answer);
+    let lines = diagnostics::describe_file(&answer);
     let joined = lines.join("\n");
     assert!(joined.contains("data: pages-by-id:object(0)"), "{joined}");
     assert!(joined.contains("top-level:"), "{joined}");

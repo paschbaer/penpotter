@@ -18,12 +18,14 @@ previewed and restored.
   fast-forward 2026-12-29, branch deleted) and the shape detail + library reader
   (`feature/shape-detail-library` merged fast-forward 2026-12-29 to `82e9090`,
   branch deleted; release build green on `develop`).
-- `crates/penpotter-adapter-penpot/src/files.rs`: file model subset
+- `crates/penpotter-adapter-penpot/src/files.rs`: the pure file-model reader
   (`FileRevision`, `pages`, `select_shape`, `find_shape`, `list_shapes`,
-  `find_shape_object`, `shape_keys_lines`, `root_frame_id`, `page_with_root`,
-  `find_page`, `descendant_ids`, `geometry_line`) and the change builders
-  (`mod_obj_set`, `add_obj`, `del_obj`, `update_file_body`,
-  `new_uuid`/`new_session_id`); the `add-obj` object maps live in `objects.rs`.
+  `find_shape_object`, `root_frame_id`, `page_with_root`, `find_page`,
+  `descendant_ids`, `geometry_line`, library readers); the change builders
+  moved to `changes.rs` (`mod_obj_set`, `add_obj`, `add_obj_in_parent`,
+  `del_obj`, the page changes, `update_file_body`, `new_uuid`/`new_session_id`)
+  and the key inventories to `diagnostics.rs`, both re-exported through
+  `files`; the `add-obj` object maps live in `objects.rs`.
 - `change.rs`: the two RPCs an edit needs (`get_file`, `update_file`,
   `update_file_transit`, `get_file_transit`, `send_raw`/`send`).
 - `transit.rs`: the minimal Transit-JSON encoder of the change protocol —
@@ -35,10 +37,14 @@ previewed and restored.
 - `history.rs`: the file-history RPCs — `probe_history_rpcs`, `list_snapshots`
   (`get-file-snapshots`), `inspect_snapshot` (`get-file-snapshot`),
   `restore_snapshot_params`, `restore_snapshot` (`restore-file-snapshot`).
-- `probes.rs`: the probe modes and write diagnostics (`probe`, `probe_rpcs`,
-  `probe_shapes`, `probe_add_obj`, `transit_tags`, `transit_probe`,
-  `reg_objects_probe`, `set_attr`); `spike.rs` keeps the spike flows (`run`,
-  `list_shapes`, `create_rect`, `inspect_file`) and the `penpotter-spike` CLI.
+- `probes.rs`: the probe modes and shared write diagnostics (`probe`,
+  `probe_rpcs`, `probe_shapes`, `transit_tags`, `transit_probe`,
+  `reg_objects_probe`, `set_attr`, `probe_history_rpcs`); the per-area probes
+  live in `probes/changes.rs` (`probe_add_obj`, `probe_changes`),
+  `probes/media.rs` (`probe_media_rpcs`) and `probes/samples.rs`
+  (`sample_shapes`), re-exported through `probes`; `spike.rs` keeps the spike
+  flows (`run`, `list_shapes`, `create_rect`, `inspect_file`) and the
+  `penpotter-spike` CLI.
 - `args.rs`: shared argument validation (unknown keys rejected, `name` 1..=250)
   for both the RPC tools (`body.rs`) and the semantic tools.
 - `shapes.rs`: semantic shape tools — `penpot_list_shapes`, `penpot_get_shape`,
@@ -261,7 +267,9 @@ F-P7-5 geometry schema admitted a no-op call.
 - `penpot_duplicate_shape` clones the whole subtree (flat `add-obj` into the
   frame, then one Transit change set rebuilds the nesting);
   `penpot_set_shape_fills` sends a Transit body when a stroke names a
-  keyword-typed enum (`strokeAlignment`, `strokeStyle`, `strokeCaps`);
+  keyword-typed enum (`strokeAlignment`, `strokeStyle`; the key list was
+  corrected to Penpot's schema in round 3 — `stroke-caps` does not exist,
+  `stroke-cap-start`/`stroke-cap-end` do);
   `response::penpot_message` appends a bounded (400 chars) `explain` excerpt.
 - `PenpotHttp::post_raw` (default `Unavailable`, implemented by
   `ReqwestTransport` with a hand-built multipart body) is the only port change;
@@ -290,16 +298,69 @@ F-P7-5 geometry schema admitted a no-op call.
 - Open follow-up: F-WT-11 (visual confirmation of the rotation convention);
   F-WT-1..6, F-WT-9, F-WT-10 handled; F-WT-8 (`files.rs` LOC) stays.
 
+## Write tools round 3 (feature/007-write-tools, 2026-12-31)
+
+- **Reparenting is one Transit `mov-objects` change.** The live malli schema
+  named it (`parent-id`, `shapes`, optional `index`); a JSON form is accepted
+  with no effect, the Transit form (`~:mov-objects`, `~u` codes) reparents and
+  reorders, also into a group. `penpot_move_shape` and `penpot_create_group`
+  use `transit::mov_objects_change`; `penpot_create_group` adds the group with
+  an `add-obj` carrying `parent-id`/`frame-id`.
+- **Subtree clone in ONE `update-file` call.** `add-obj` stores the change's
+  `parent-id`/`frame-id` (overriding the object's `parentId`) and appends the
+  id to that parent's `shapes` list; the earlier two-call sequence (flat adds +
+  nesting fix-up) is gone. `penpot_duplicate_shape` emits the copies
+  parents-first with final ids/parents/shape lists and reports
+  `updateCalls: 1`.
+- **Rotation convention corrected (F-WT-11).** Read from Penpot's own
+  `apply-transform` / `calculate-selrect` / `calculate-transform`: the stored
+  `transform` is the relative rotation matrix (`e = f = 0`), `selrect` is the
+  shape's own unrotated box around the same centre, `points` are the rotated
+  corners, `rotation` is normalized to `[0, 360)`. `geometry.rs` + tests
+  updated; live round-trip verified and `penpot_set_shape_geometry` still
+  refuses the rotated shape.
+- **Keyword-typed fill/stroke enums (F-WT-12).** The live malli `explain` of
+  the closed `StrokeAttrs`/`FillAttrs` maps named every keyword field and its
+  allowed set (`stroke-alignment`, `stroke-style`, `stroke-cap-start`,
+  `stroke-cap-end`, gradient `type`); `transit::KEYWORD_ATTRS` +
+  `validate_keyword_values` encode them as Transit keywords and refuse invalid
+  values locally before any request.
+- **File budget (F-WT-8).** `files.rs` 530 → 319 and `probes.rs` 598 → 322
+  non-comment LOC; new modules `changes.rs` (102), `diagnostics.rs` (142),
+  `probes/changes.rs` (174), `probes/media.rs` (21), `probes/samples.rs` (86);
+  new test files `fill_keywords.rs` (181), `move_shape.rs` (130),
+  `group_verification.rs` (107) so the touched test files stay under 501 as well.
+- Independent review (Review Agent sub-a25e6f1e, 2026-12-31): 0
+  high/critical; 5 low and 7 info findings, all fixed in the same round —
+  `probe_changes` no longer sends the obsolete JSON `mov-objects` candidates,
+  the rotation answer reports the normalized angle, the dead
+  `transit::mod_obj_set_transit` was removed, an out-of-range `index` is
+  refused locally, negative tests pin the new old-parent verification
+  branches (and the mocks now fail loudly on an unknown parent), the
+  `files ↔ diagnostics` re-export cycle was broken (call sites use
+  `diagnostics::`), `add_obj`/`add_obj_in_parent` share one builder, the
+  `frameId` fallback chain is restored, the rotation test decodes the Transit
+  operations structurally, and the new tests moved into their own files
+  (`fill_keywords.rs`, `move_shape.rs`, `group_verification.rs`; the shared
+  stateful mock is `support::structure_state`, used by `structure_attrs.rs`,
+  while the two new files carry inline responders to inject a stale
+  old-parent list). Review follow-ups that remain open: none.
+- Live run 2026-12-31 on the scratch file `e7772416-…` (snapshot
+  `48990264-…` restored afterwards, revn 195, 2099 shapes): move, group,
+  subtree clone (group and leaf-in-group), rotation, stroke enums and gradient
+  fill all `verified: true`; invalid enum refused locally. A Penpot MCP plugin
+  session was not connected, so the rotation convention is proven from
+  Penpot's source plus the read-back, not from a canvas screenshot.
+
 ## Next Actions
 0. `feature/007-write-tools` is local only (not merged, not pushed): it
-   carries the first fourteen write tools and this second round. Merging
-   into `develop` (rebase) and swapping the deployed binary in
+   carries the first fourteen write tools, the second round and this third
+   round. Merging into `develop` (rebase) and swapping the deployed binary in
    `D:\Tools\penpotter` are pending — ask the operator.
-1. F-WT-11: confirm the written rotation visually in the Penpot canvas
-   (the API only proves acceptance and the stored geometry).
-2. F-WT-8: `files.rs` stays above the 501-LOC budget; move the page change
-   builders out at the next change that touches the file.
-3. `arch-gate` stays `required: false` until a GitNexus index exists.
+1. Optional: a visual check of a rotated shape in the Penpot canvas when a
+   Penpot MCP plugin session (or the operator) is available — the stored
+   geometry already matches Penpot's own rotation pipeline.
+2. `arch-gate` stays `required: false` until a GitNexus index exists.
 
 ## Open Questions
 

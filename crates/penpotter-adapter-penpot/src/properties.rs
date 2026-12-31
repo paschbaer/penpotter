@@ -134,6 +134,12 @@ fn set_shape_fills(
                     "argument {key} must be a list of objects (one map per entry)"
                 )));
             }
+            // The keyword-typed enum values (stroke-alignment, stroke-style,
+            // stroke-cap-start/end, a gradient's type) are validated against
+            // Penpot's own allowed sets before any request: an invalid value
+            // is refused locally instead of as an upstream assertion.
+            transit::validate_keyword_values(items)
+                .map_err(|message| args.invalid(&format!("{key}: {message}")))?;
         }
     }
 
@@ -148,9 +154,9 @@ fn set_shape_fills(
     if let Some(items) = &strokes {
         requested.push(("strokes", items));
     }
-    // A stroke that names an alignment (or another keyword-typed enum) cannot
-    // travel in a JSON body: Penpot types the value as a keyword (`:inner`),
-    // so the change goes out as Transit.
+    // A fill or stroke that names a keyword-typed enum (an alignment, style,
+    // cap or a gradient's type) cannot travel in a JSON body: Penpot types
+    // the value as a keyword (`:inner`), so the change goes out as Transit.
     let needs_transit = requested
         .iter()
         .any(|(_, items)| transit::needs_keyword_values(items));
@@ -273,9 +279,11 @@ fn set_shape_properties(
 }
 
 /// Writes the rotation of one shape in degrees together with the geometry
-/// that follows it (matrix, inverse matrix, the rotated corners and their
-/// bounding box) in one Transit change, and verifies the stored shape by
-/// reading the file back.
+/// Penpot stores for it (the `rotation` normalized to `[0, 360)`, the
+/// relative rotation matrix and its inverse, the rotated corners and the
+/// shape's own box as `selrect`) in one Transit change, and verifies the
+/// stored shape by reading the file back. A shape with children is refused:
+/// its children would keep stale geometry.
 fn set_shape_rotation(
     http: &dyn PenpotHttp,
     config: &PenpotConfig,
@@ -310,12 +318,12 @@ fn set_shape_rotation(
 
     let stored = files::find_shape_object(&back.file, &shape_id)?;
     let verified = stored.is_some_and(|object| geometry::rotation_matches(object, rect, degrees));
-    let matrix = geometry::rotation_matrix(rect, degrees);
+    let matrix = geometry::rotation_matrix(degrees);
     Ok(json!({
         "fileId": back.revision.id,
         "shapeId": shape_id,
         "pageId": shape.page_id,
-        "rotation": degrees,
+        "rotation": geometry::normalized_rotation(degrees),
         "transform": {
             "a": matrix[0], "b": matrix[1], "c": matrix[2],
             "d": matrix[3], "e": matrix[4], "f": matrix[5],

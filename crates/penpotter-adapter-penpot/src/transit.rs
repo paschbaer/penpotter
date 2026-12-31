@@ -14,10 +14,12 @@
 //! - maps in the array form `["^ ", key, value, ...]` with keyword keys.
 //!
 //! `value` encodes a JSON value into that subset: object keys become kebab
-//! keyword names, the keyword-typed fill/stroke enums (`stroke-alignment`,
-//! `stroke-style`, `stroke-caps`) become keywords, an id-valued string that
-//! is a UUID becomes a `~u` code (Penpot validates ids as UUIDs) and a string
-//! starting with `~`, `^` or a backtick is escaped with a leading `~`.
+//! keyword names, the keyword-typed fill/stroke enum attributes
+//! (`stroke-alignment`, `stroke-style`, `stroke-cap-start`,
+//! `stroke-cap-end` and a gradient's `type`) become keywords, an id-valued
+//! string that is a UUID becomes a `~u` code (Penpot validates ids as UUIDs)
+//! and a string starting with `~`, `^` or a backtick is escaped with a
+//! leading `~`.
 
 use serde_json::{json, Value};
 
@@ -152,11 +154,6 @@ pub fn update_file_body(
     ])
 }
 
-/// Keys whose values Penpot types as keywords (enums such as `:inner`). A
-/// JSON body cannot carry a keyword, so such a map has to travel in a Transit
-/// body; the JSON answer spells them camelCase, the keyword is the kebab name.
-const KEYWORD_KEYS: [&str; 3] = ["stroke-alignment", "stroke-style", "stroke-caps"];
-
 /// The kebab-case name of a stored map key: `fillColor` -> `fill-color`, a key
 /// that already has dashes is kept.
 pub fn kebab_key(key: &str) -> String {
@@ -172,14 +169,114 @@ pub fn kebab_key(key: &str) -> String {
     out
 }
 
-/// Whether a fill or stroke list carries a value Penpot types as a keyword.
+/// Keyword-typed enum attributes of a Penpot fill or stroke map and the values
+/// they accept: the malli `one-of` sets of the live shape schema
+/// (`StrokeAttrs` / `FillAttrs`, checked against design.penpot.app).
+pub const KEYWORD_ATTRS: [(&str, &[&str]); 4] = [
+    ("stroke-alignment", &["center", "inner", "outer"]),
+    ("stroke-style", &["solid", "mixed", "dashed", "dotted"]),
+    ("stroke-cap-start", &[
+        "line-arrow",
+        "diamond-marker",
+        "round",
+        "triangle-arrow",
+        "square",
+        "circle-marker",
+        "square-marker",
+    ]),
+    ("stroke-cap-end", &[
+        "line-arrow",
+        "diamond-marker",
+        "round",
+        "triangle-arrow",
+        "square",
+        "circle-marker",
+        "square-marker",
+    ]),
+];
+
+/// The two gradient attributes whose nested `type` is a keyword enum.
+const GRADIENT_KEYS: [&str; 2] = ["fill-color-gradient", "stroke-color-gradient"];
+
+/// The keyword-typed enum values of a gradient's `type`.
+pub const GRADIENT_TYPES: [&str; 2] = ["linear", "radial"];
+
+/// The allowed values of a keyword-typed fill/stroke attribute, when `name`
+/// (a kebab-case attribute name) is one.
+pub fn keyword_attr_values(name: &str) -> Option<&'static [&'static str]> {
+    KEYWORD_ATTRS
+        .iter()
+        .find(|(attr, _)| *attr == name)
+        .map(|(_, values)| *values)
+}
+
+/// Whether `name` (a kebab-case attribute name) is a gradient attribute.
+fn is_gradient_attr(name: &str) -> bool {
+    GRADIENT_KEYS.contains(&name)
+}
+
+/// Whether a fill or stroke list carries a value Penpot types as a keyword:
+/// an enum attribute or a gradient (whose `type` is one).
 pub fn needs_keyword_values(items: &[Value]) -> bool {
     items.iter().any(|item| {
         item.as_object().is_some_and(|map| {
             map.keys()
-                .any(|key| KEYWORD_KEYS.contains(&kebab_key(key).as_str()))
+                .map(|key| kebab_key(key))
+                .any(|name| keyword_attr_values(&name).is_some() || is_gradient_attr(&name))
         })
     })
+}
+
+/// Validates the keyword-typed values of a fill or stroke list locally: every
+/// enum attribute must carry one of its allowed values (a `null` cap is
+/// allowed) and a gradient must name a `type` of `linear` or `radial`.
+/// Returns the message naming the offending attribute, its value and the
+/// allowed set.
+pub fn validate_keyword_values(items: &[Value]) -> Result<(), String> {
+    for item in items {
+        let Some(map) = item.as_object() else {
+            continue;
+        };
+        for (key, value) in map {
+            let name = kebab_key(key);
+            if let Some(allowed) = keyword_attr_values(&name) {
+                if value.is_null() {
+                    continue;
+                }
+                if !value.as_str().is_some_and(|word| allowed.contains(&word)) {
+                    return Err(format!(
+                        "{name} must be one of {} (got {value})",
+                        allowed.join(", ")
+                    ));
+                }
+            }
+            if is_gradient_attr(&name) {
+                let Some(gradient) = value.as_object() else {
+                    continue;
+                };
+                match gradient.get("type") {
+                    None => {
+                        return Err(format!(
+                            "{name}.type is required; allowed: {}",
+                            GRADIENT_TYPES.join(", ")
+                        ));
+                    }
+                    Some(kind) => {
+                        if !kind
+                            .as_str()
+                            .is_some_and(|word| GRADIENT_TYPES.contains(&word))
+                        {
+                            return Err(format!(
+                                "{name}.type must be one of {} (got {kind})",
+                                GRADIENT_TYPES.join(", ")
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A Transit string value: a leading `~`, `^` or backtick is escaped with `~`.
@@ -191,19 +288,33 @@ pub fn text(value: &str) -> Value {
 }
 
 /// A JSON value in Transit encoding: object keys become keyword names (kebab),
-/// the keyword-typed enum attributes become keywords, arrays and nested maps
-/// recurse; other scalars pass through.
+/// the keyword-typed enum attributes and a gradient's `type` become keywords,
+/// arrays and nested maps recurse; other scalars pass through.
 pub fn value(json: &Value) -> Value {
+    encode_value(json, false)
+}
+
+/// The recursive encoder behind [`value`]: `gradient` is true inside a
+/// `fill-color-gradient` or `stroke-color-gradient` map, whose `type` key is
+/// a keyword enum.
+fn encode_value(json: &Value, gradient: bool) -> Value {
     match json {
         Value::Object(object) => {
             let entries: Vec<(String, Value)> = object
                 .iter()
                 .map(|(key, item)| {
                     let name = kebab_key(key);
-                    let encoded = if KEYWORD_KEYS.contains(&name.as_str()) {
+                    let encoded = if keyword_attr_values(&name).is_some() {
                         match item.as_str() {
                             Some(word) => keyword(word),
-                            None => value(item),
+                            None => encode_value(item, false),
+                        }
+                    } else if is_gradient_attr(&name) {
+                        encode_value(item, true)
+                    } else if gradient && name == "type" {
+                        match item.as_str() {
+                            Some(word) => keyword(word),
+                            None => encode_value(item, false),
                         }
                     } else if name == "id" || name.ends_with("-id") {
                         // An id-valued attribute (a fill image id, for example)
@@ -211,10 +322,10 @@ pub fn value(json: &Value) -> Value {
                         // string.
                         match item.as_str() {
                             Some(word) if is_uuid(word) => uuid(word),
-                            _ => value(item),
+                            _ => encode_value(item, false),
                         }
                     } else {
-                        value(item)
+                        encode_value(item, false)
                     };
                     (name, encoded)
                 })
@@ -225,32 +336,10 @@ pub fn value(json: &Value) -> Value {
                 .collect();
             map(&refs)
         }
-        Value::Array(items) => Value::Array(items.iter().map(value).collect()),
+        Value::Array(items) => Value::Array(items.iter().map(|item| encode_value(item, false)).collect()),
         Value::String(word) => text(word),
         other => other.clone(),
     }
-}
-
-/// A Transit-encoded `mod-obj` change whose `set` values are already encoded
-/// Transit values: id-valued attributes (`parent-id`, `frame-id`, the `shapes`
-/// list) need `~u` codes because Penpot validates them as UUIDs.
-pub fn mod_obj_set_transit(page_id: &str, shape_id: &str, attributes: &[(&str, Value)]) -> Value {
-    let operations: Vec<Value> = attributes
-        .iter()
-        .map(|(attr, val)| {
-            map(&[
-                ("type", keyword("set")),
-                ("attr", keyword(attr)),
-                ("val", val.clone()),
-            ])
-        })
-        .collect();
-    map(&[
-        ("type", keyword("mod-obj")),
-        ("id", uuid(shape_id)),
-        ("page-id", uuid(page_id)),
-        ("operations", Value::Array(operations)),
-    ])
 }
 
 /// A UUID list as Transit values: one `~u` code per id.
@@ -277,4 +366,28 @@ pub fn mod_obj_set_change(page_id: &str, shape_id: &str, attributes: &[(&str, Va
         ("page-id", uuid(page_id)),
         ("operations", Value::Array(operations)),
     ])
+}
+
+/// A Transit-encoded `mov-objects` change: Penpot reparents `shape_ids` into
+/// `parent_id` and, when `index` is given, inserts them at that position of
+/// the new parent's `shapes` list. The ids and the parent travel as `~u`
+/// codes and the change as Transit keywords: a JSON-encoded `mov-objects`
+/// (even one naming real ids) is accepted but has no effect on the live
+/// deployment (proven 2026-12-31).
+pub fn mov_objects_change(
+    page_id: &str,
+    parent_id: &str,
+    shape_ids: &[String],
+    index: Option<u64>,
+) -> Value {
+    let mut entries: Vec<(&str, Value)> = vec![
+        ("type", keyword("mov-objects")),
+        ("page-id", uuid(page_id)),
+        ("parent-id", uuid(parent_id)),
+        ("shapes", uuid_list(shape_ids)),
+    ];
+    if let Some(index) = index {
+        entries.push(("index", json!(index)));
+    }
+    map(&entries)
 }

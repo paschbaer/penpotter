@@ -1,7 +1,8 @@
 //! Rotation write scenarios: `penpot_set_shape_rotation` sends the rotation
-//! together with the geometry that follows it (matrix, inverse matrix, the
-//! rotated corners and their bounding box) in one Transit change and verifies
-//! the stored shape by read-back.
+//! together with the geometry Penpot stores for it — the normalized angle, the
+//! relative rotation matrix (`e = f = 0`) and its inverse, the rotated corners
+//! about the box centre and the shape's own box as `selrect` — in one Transit
+//! change and verifies the stored shape by read-back.
 
 mod support;
 
@@ -21,9 +22,12 @@ const RECT_ID: &str = "33333333-3333-4333-8333-333333333333";
 /// The box of the test shape: x 10, y 20, 100 wide, 50 high, centre (60, 45).
 const BOX: (f64, f64, f64, f64) = (10.0, 20.0, 100.0, 50.0);
 
-/// The independent oracle of the rotation: the SVG matrix layout Penpot
-/// stores (`x' = a·x + c·y + e`, `y' = b·x + d·y + f`), rotating about the
-/// centre of the box.
+/// The independent oracle of a rotation, following Penpot's own transform
+/// pipeline (`apply-transform` / `calculate-selrect` / `calculate-transform`):
+/// the corners rotate clockwise (screen coordinates) about the box centre,
+/// the stored `transform` is the relative rotation matrix (`e = f = 0`) that
+/// the renderer applies around the shape centre, and `selrect` stays the
+/// shape's own box (its unrotated size around the same centre).
 /// The six entries of a matrix and the four entries of a box (x, y, width,
 /// height) — the shape of the oracle's answer.
 type Matrix = (f64, f64, f64, f64, f64, f64);
@@ -44,19 +48,7 @@ fn oracle(degrees: f64) -> ([(f64, f64); 4], Matrix, Bounds) {
         apply(x + w, y + h),
         apply(x, y + h),
     ];
-    let minx = corners.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
-    let maxx = corners.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
-    let miny = corners.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
-    let maxy = corners.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
-    let bounds = (minx, miny, maxx - minx, maxy - miny);
-    // T(c) · R · T(-c): e and f follow from the centre-preserving form.
-    let a = cos;
-    let b = sin;
-    let c = -sin;
-    let d = cos;
-    let e = cx - a * cx - c * cy;
-    let f = cy - b * cx - d * cy;
-    (corners, (a, b, c, d, e, f), (bounds.0, bounds.1, bounds.2, bounds.3))
+    (corners, (cos, sin, -sin, cos, 0.0, 0.0), BOX)
 }
 
 fn object(degrees: f64) -> Value {
@@ -77,7 +69,7 @@ fn object(degrees: f64) -> Value {
         "id": RECT_ID, "type": "rect", "name": "Rectangle",
         "pageId": PAGE_ID, "parentId": ROOT_ID, "frameId": ROOT_ID,
         "x": x, "y": y, "width": w, "height": h,
-        "rotation": degrees,
+        "rotation": degrees.rem_euclid(360.0),
         "selrect": {
             "x": bounds.0, "y": bounds.1, "width": bounds.2, "height": bounds.3,
             "x1": bounds.0, "y1": bounds.1,
@@ -213,4 +205,45 @@ fn set_shape_rotation_refuses_a_container_with_children() {
         support::text_of(&result)
     );
     assert_eq!(http.calls().len(), 1, "only the read, no write");
+}
+
+#[test]
+fn set_shape_rotation_normalizes_a_negative_angle_like_penpot() {
+    let stored = object(-30.0);
+    assert_eq!(stored["rotation"], json!(330.0), "Penpot stores (mod rotation 360)");
+    let http = sequence(file(12, object(0.0)), file(13, object(-30.0)));
+    let result = support::dispatcher(Arc::clone(&http)).call(
+        "penpot_set_shape_rotation",
+        &json!({ "fileId": FILE_ID, "shapeId": RECT_ID, "rotation": -30.0 }),
+        &json!({}),
+        None,
+    );
+    assert!(!support::is_error(&result), "{}", support::text_of(&result));
+    let answer = payload(&result);
+    assert_eq!(answer["verified"], json!(true));
+    assert_eq!(
+        answer["rotation"],
+        json!(330.0),
+        "the answer reports the stored (normalized) angle"
+    );
+
+    // The sent change carries the normalized angle and the relative matrix.
+    let decoded = support::transit_to_json(&http.calls()[1].body);
+    let operations = decoded["changes"][0]["operations"]
+        .as_array()
+        .expect("operations");
+    let set_value = |attr: &str| {
+        operations
+            .iter()
+            .find(|op| op["attr"] == json!(attr))
+            .unwrap_or_else(|| panic!("missing set {attr}"))
+            ["val"]
+            .clone()
+    };
+    assert_eq!(set_value("rotation"), json!(330.0));
+    let matrix = &set_value("transform");
+    assert_eq!(matrix["e"], json!(0.0), "relative matrix: {matrix}");
+    assert_eq!(matrix["f"], json!(0.0), "relative matrix: {matrix}");
+    assert_eq!(set_value("selrect")["x"], json!(10.0));
+    assert_eq!(set_value("selrect")["width"], json!(100.0));
 }

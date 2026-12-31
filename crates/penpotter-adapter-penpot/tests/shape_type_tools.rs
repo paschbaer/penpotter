@@ -65,20 +65,30 @@ fn stateful_with(objects: Value) -> (Arc<Mutex<(u64, Value)>>, Arc<RecordingHttp
             match change["type"].as_str() {
                 Some("add-obj") => {
                     let id = change["id"].as_str().expect("shape id").to_string();
-                    let object = change["obj"].clone();
-                    let parent = object
-                        .get("parentId")
-                        .and_then(Value::as_str)
+                    let frame_id = change["frame-id"]
+                        .as_str()
                         .unwrap_or(ROOT_ID)
                         .to_string();
+                    // Penpot sets the stored parentId/frameId from the change
+                    // fields (`parent-id` defaults to `frame-id`).
+                    let parent = change["parent-id"]
+                        .as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| frame_id.clone());
+                    let mut object = change["obj"].clone();
+                    object["id"] = json!(id);
+                    object["parentId"] = json!(parent);
+                    object["frameId"] = json!(frame_id);
                     let objects = state.1.as_object_mut().expect("objects");
                     objects.insert(id.clone(), object);
                     // Penpot registers a new object in its parent's shapes list.
-                    if let Some(list) = objects
+                    let list = objects
                         .get_mut(&parent)
-                        .and_then(|parent| parent.get_mut("shapes"))
+                        .unwrap_or_else(|| panic!("stored parent {parent}"))
+                        .get_mut("shapes")
                         .and_then(Value::as_array_mut)
-                    {
+                        .unwrap_or_else(|| panic!("parent {parent} has no shapes list"));
+                    if !list.iter().any(|child| child.as_str() == Some(id.as_str())) {
                         list.push(json!(id));
                     }
                 }
@@ -91,6 +101,60 @@ fn stateful_with(objects: Value) -> (Arc<Mutex<(u64, Value)>>, Arc<RecordingHttp
                     for op in change["operations"].as_array().expect("operations") {
                         let key = support::stored_attr(op["attr"].as_str().expect("attr"));
                         shape[key.as_str()] = op["val"].clone();
+                    }
+                }
+                Some("mov-objects") => {
+                    let parent_id = change["parent-id"].as_str().expect("parent id").to_string();
+                    let ids: Vec<String> = change["shapes"]
+                        .as_array()
+                        .expect("shapes")
+                        .iter()
+                        .filter_map(|id| id.as_str().map(str::to_string))
+                        .collect();
+                    let index = change["index"].as_u64();
+                    let objects = state.1.as_object_mut().expect("objects");
+                    let parent = objects.get(&parent_id).cloned().expect("stored parent");
+                    let frame_id = if parent["type"] == json!("frame") {
+                        parent_id.clone()
+                    } else {
+                        parent["frameId"]
+                            .as_str()
+                            .unwrap_or(ROOT_ID)
+                            .to_string()
+                    };
+                    for id in &ids {
+                        let old = objects
+                            .get(id)
+                            .and_then(|shape| shape.get("parentId"))
+                            .and_then(Value::as_str)
+                            .map(str::to_string);
+                        if let Some(old) = old.filter(|old| old != &parent_id) {
+                            if let Some(list) = objects
+                                .get_mut(&old)
+                                .and_then(|parent| parent.get_mut("shapes"))
+                                .and_then(Value::as_array_mut)
+                            {
+                                list.retain(|child| child.as_str() != Some(id.as_str()));
+                            }
+                        }
+                        let shape = objects.get_mut(id).expect("moved shape");
+                        shape["parentId"] = json!(parent_id);
+                        shape["frameId"] = json!(frame_id);
+                    }
+                    let list = objects
+                        .get_mut(&parent_id)
+                        .and_then(|parent| parent.get_mut("shapes"))
+                        .and_then(Value::as_array_mut)
+                        .expect("parent shapes");
+                    list.retain(|child| !ids.iter().any(|id| child.as_str() == Some(id.as_str())));
+                    match index {
+                        Some(at) => {
+                            for (offset, id) in ids.iter().enumerate() {
+                                let position = (at as usize + offset).min(list.len());
+                                list.insert(position, json!(id));
+                            }
+                        }
+                        None => list.extend(ids.iter().map(|id| json!(id))),
                     }
                 }
                 other => panic!("unexpected change {other:?}"),
@@ -337,43 +401,34 @@ fn create_group_adds_the_group_and_moves_the_children_into_it() {
     let group_id = payload["shapeId"].as_str().expect("group id").to_string();
 
     let calls = http.calls();
-    assert_eq!(calls.len(), 5, "read -> add-obj -> read -> reparent -> read");
+    assert_eq!(calls.len(), 5, "read -> add-obj -> read -> mov-objects -> read");
     let add = support::changes_of(&calls[1]);
     assert_eq!(add.len(), 1);
     assert_eq!(add[0]["type"], json!("add-obj"));
     assert_eq!(add[0]["obj"]["type"], json!("group"));
+    assert_eq!(add[0]["frame-id"], json!(ROOT_ID));
+    assert_eq!(add[0]["parent-id"], json!(ROOT_ID));
     assert_eq!(add[0]["obj"]["x"], json!(10.0));
     assert_eq!(add[0]["obj"]["y"], json!(20.0));
     assert_eq!(add[0]["obj"]["width"], json!(110.0), "union of both boxes");
     assert_eq!(add[0]["obj"]["height"], json!(40.0), "union of both boxes");
     assert_eq!(calls[3].encoding, BodyEncoding::Transit);
     let changes = support::changes_of(&calls[3]);
-    assert_eq!(
-        changes.len(),
-        4,
-        "two children, the group list and the old parent list"
-    );
-    assert_eq!(changes[0]["id"], json!(RECT_ID));
-    assert_eq!(
-        changes[0]["operations"],
-        json!([
-            { "type": "set", "attr": "parent-id", "val": group_id },
-            { "type": "set", "attr": "frame-id", "val": ROOT_ID }
-        ])
-    );
-    assert_eq!(changes[1]["id"], json!(OTHER_ROOT_ID));
-    assert_eq!(changes[2]["id"], json!(group_id));
-    assert_eq!(
-        changes[2]["operations"][0]["val"],
-        json!([RECT_ID, OTHER_ROOT_ID])
-    );
-    assert_eq!(changes[3]["id"], json!(ROOT_ID));
-    assert_eq!(changes[3]["operations"][0]["val"], json!([group_id]));
+    assert_eq!(changes.len(), 1, "one mov-objects change moves both children");
+    assert_eq!(changes[0]["type"], json!("mov-objects"));
+    assert_eq!(changes[0]["page-id"], json!(PAGE_ID));
+    assert_eq!(changes[0]["parent-id"], json!(group_id));
+    assert_eq!(changes[0]["shapes"], json!([RECT_ID, OTHER_ROOT_ID]));
 
     let stored = state.lock().expect("state").1.clone();
     assert_eq!(stored[&group_id]["shapes"], json!([RECT_ID, OTHER_ROOT_ID]));
     assert_eq!(stored[RECT_ID]["parentId"], json!(group_id));
-    assert_eq!(stored[ROOT_ID]["shapes"], json!([group_id]), "the old parent keeps only the group");
+    assert_eq!(stored[RECT_ID]["frameId"], json!(ROOT_ID));
+    assert_eq!(
+        stored[ROOT_ID]["shapes"],
+        json!([group_id]),
+        "the old parent keeps only the group"
+    );
 }
 
 #[test]
@@ -436,6 +491,11 @@ fn create_group_inside_another_group_keeps_frame_and_parent_apart() {
     assert_eq!(adds[0]["obj"]["parentId"], json!(GROUP_ID));
     assert_eq!(adds[0]["obj"]["frameId"], json!(ROOT_ID));
     assert_eq!(adds[0]["frame-id"], json!(ROOT_ID));
+    assert_eq!(adds[0]["parent-id"], json!(GROUP_ID));
+    let moves = support::changes_of(&http.calls()[3]);
+    assert_eq!(moves.len(), 1);
+    assert_eq!(moves[0]["type"], json!("mov-objects"));
+    assert_eq!(moves[0]["parent-id"], json!(inner));
 
     let stored = state.lock().expect("state").1.clone();
     assert_eq!(stored[&inner]["parentId"], json!(GROUP_ID));

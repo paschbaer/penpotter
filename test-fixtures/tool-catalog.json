@@ -599,7 +599,7 @@
   },
   {
     "name": "penpot_set_shape_fills",
-    "description": "Replace the fills and/or strokes of one shape (mod-obj set fills/strokes) and verify the result by reading the file back. Both attributes travel in one change; an empty list clears the attribute.",
+    "description": "Replace the fills and/or strokes of one shape (mod-obj set fills/strokes) and verify the result by reading the file back. Both attributes travel in one change; an empty list clears the attribute. A keyword-typed enum value (stroke-alignment, stroke-style, stroke-cap-start, stroke-cap-end, a gradient's type) is validated against Penpot's allowed set locally and sent as a Transit body.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -631,7 +631,7 @@
   },
   {
     "name": "penpot_duplicate_shape",
-    "description": "Duplicate a shape subtree (one add-obj per object with fresh ids, parents before their children) and verify the copies by reading the file back. The copy of the root shape carries name; name defaults to \"<name> copy\".",
+    "description": "Duplicate a shape subtree in one update-file of add-obj changes, parents before their children: every copy gets a fresh id and carries its final parent-id, frame-id and shapes list, so the nesting is complete in that one call. The copy of the root shape carries name; name defaults to \"<name> copy\". The copies are verified by reading the file back.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -693,7 +693,7 @@
   },
   {
     "name": "penpot_create_group",
-    "description": "Group two or more shapes of one parent: add-obj a group object whose box is the union of the children's boxes, then reparent the children into it (a Transit mod-obj change set: parentId, frameId and both shapes lists) and verify the group and the children's parent by reading the file back.",
+    "description": "Group two or more shapes of one parent: add-obj a group object whose box is the union of the children's boxes, then one Transit mov-objects change reparents the children into it; verify the group, the children's parent and the old parent's list by reading the file back.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -728,7 +728,7 @@
   },
   {
     "name": "penpot_move_shape",
-    "description": "Reparent one shape: a Transit mod-obj change set writes the shape's parentId and frameId, removes it from the old parent's shapes list and places it in the new parent's list (at index when given); verify the stored parentId and the parent list by reading the file back.",
+    "description": "Reparent one shape with one Transit mov-objects change (optional index into the new parent's shapes list; an index beyond the insertion slots is refused locally) and verify the stored parentId, the new parent's shapes list and the old parent's list by reading the file back.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -743,7 +743,7 @@
   },
   {
     "name": "penpot_set_shape_rotation",
-    "description": "Set the rotation of one leaf shape in degrees (one Transit mod-obj change) and write the geometry that follows it: the rotation matrix about the box centre, its inverse, the rotated corners and their bounding box; verify the stored shape by reading the file back. A shape with children is refused.",
+    "description": "Set the rotation of one leaf shape in degrees (one Transit mod-obj change) and write the geometry Penpot stores for it: the normalized angle, the relative rotation matrix (e = f = 0) and its inverse, the rotated corners about the box centre and the shape's own box as selrect; verify the stored shape by reading the file back. A shape with children is refused.",
     "inputSchema": {
       "type": "object",
       "properties": {

@@ -21,6 +21,21 @@ build green (`target/release/penpotter-mcp-server.exe`).
 
 ## Completed
 
+- [x] Write tools round 3 on `feature/007-write-tools` (2026-12-31):
+      `penpot_move_shape` and `penpot_create_group` use one Transit-encoded
+      `mov-objects` change; `penpot_duplicate_shape` clones a subtree in one
+      `update-file` call (`updateCalls: 1`); the rotation geometry follows
+      Penpot's own transform pipeline (relative matrix, own box as `selrect`,
+      normalized angle); the keyword-typed fill/stroke enums of Penpot's closed
+      schema are validated locally and sent as Transit keywords. `files.rs`
+      split into `changes.rs` / `diagnostics.rs`, `probes.rs` into
+      `probes/{changes,media,samples}.rs` (all under the 400-LOC mark). F-WT-8,
+      F-WT-11, F-WT-12 handled; live-verified on the scratch file (snapshot
+      restored). Tests green, clippy clean. Independent review (sub-a25e6f1e):
+  0 high/critical, 5 low + 7 info findings — all fixed (probe candidates,
+  normalized rotation answer, dead helper removed, index bounds check,
+  negative verification tests, module cycle broken, shared add-obj builder,
+  frameId fallback, structural rotation assertions).
 - [x] Write tools round 2 on `feature/007-write-tools` (2026-12-30):
       `penpot_create_path`, `penpot_create_group`, `penpot_create_image`
       (multipart `upload-file-media-object` through the new
@@ -300,3 +315,20 @@ history (snapshot revn 62).
   follow-ups F-WT-9 (stroke `strokeAlignment` needs a Transit keyword) and
   F-WT-10 (surface the malli `explain` in the error). Scratch file restored to
   snapshot `48990264-…`. Tests green, clippy clean.
+- 2026-12-31 (`feature/007-write-tools`, round 3): live probe proved the
+  Transit `mov-objects` change reparents (a JSON one is a silent no-op) and
+  that `add-obj` stores the change's `parent-id`/`frame-id`, which makes the
+  subtree clone a single `update-file` call with final ids/parents/shapes.
+  `penpot_set_shape_rotation` corrected against Penpot's `apply-transform`
+  pipeline (relative matrix e=f=0, own box as `selrect`). The live malli
+  `explain` of the closed `StrokeAttrs`/`FillAttrs` maps named every
+  keyword-typed fill/stroke enum; `transit::KEYWORD_ATTRS` +
+  `validate_keyword_values` encode them and refuse invalid values locally.
+  F-WT-8 handled: `files.rs` 530 -> 319, `probes.rs` 598 -> 322 non-comment
+  LOC, new modules `changes.rs` (102), `diagnostics.rs` (142),
+  `probes/changes.rs` (174), `probes/media.rs` (21), `probes/samples.rs` (86);
+  new test files `fill_keywords.rs` (181), `move_shape.rs` (130),
+  `group_verification.rs` (107).
+  Live run on the scratch file (snapshot restored): move, group, subtree clone,
+  rotation, stroke enums and gradient fill all `verified: true`; invalid enum
+  refused locally. Tests green, clippy clean.

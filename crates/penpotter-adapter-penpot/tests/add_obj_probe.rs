@@ -5,7 +5,8 @@ mod support;
 
 use std::sync::Arc;
 
-use penpotter_adapter_penpot::files::{self, add_obj, shape_keys_lines};
+use penpotter_adapter_penpot::diagnostics::shape_keys_lines;
+use penpotter_adapter_penpot::files::{self, add_obj};
 use penpotter_adapter_penpot::{probes, PenpotConfig, PenpotRequest, PenpotResponse};
 use serde_json::{json, Value};
 

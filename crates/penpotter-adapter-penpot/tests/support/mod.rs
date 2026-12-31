@@ -192,3 +192,139 @@ pub fn changes_of(request: &PenpotRequest) -> Vec<Value> {
         .cloned()
         .unwrap_or_default()
 }
+
+
+/// The canonical ids the change-protocol fakes answer with.
+pub const TEST_FILE_ID: &str = "11111111-1111-4111-8111-111111111111";
+pub const TEST_PAGE_ID: &str = "22222222-2222-4222-8222-222222222222";
+pub const TEST_ROOT_ID: &str = "00000000-0000-0000-0000-000000000000";
+
+/// A stateful fake of the change protocol for the structure tests: `get-file`
+/// answers the current object map under `TEST_FILE_ID`/`TEST_PAGE_ID`, and
+/// `update-file` applies `add-obj`, `mod-obj` and `mov-objects` the way
+/// Penpot does — a new object's stored parent comes from the change's
+/// `parent-id`/`frame-id` and the id is appended to that parent's `shapes`
+/// list; `mov-objects` reparents the listed ids, updates their `parentId` and
+/// `frameId`, removes them from the old parents' lists and inserts them into
+/// the new parent's list (at `index` when given).
+pub fn structure_state(
+    objects: Value,
+) -> (Arc<Mutex<(u64, Value)>>, Arc<RecordingHttp>) {
+    let state = Arc::new(Mutex::new((12u64, objects)));
+    let responder_state = Arc::clone(&state);
+    let http = Arc::new(RecordingHttp::new(move |request: &PenpotRequest| {
+        let mut state = responder_state.lock().expect("state");
+        if request.url.ends_with("/get-file") {
+            return Ok(PenpotResponse {
+                status: 200,
+                body: serde_json::json!({
+                    "id": TEST_FILE_ID,
+                    "revn": state.0,
+                    "vern": 3,
+                    "data": { "pagesIndex": { TEST_PAGE_ID: {
+                        "name": "Page 1", "objects": state.1
+                    } } }
+                }),
+            });
+        }
+        for change in &changes_of(request) {
+            match change["type"].as_str() {
+                Some("mod-obj") => {
+                    let id = change["id"].as_str().expect("shape id");
+                    let shape = state.1.get_mut(id).expect("stored shape");
+                    for op in change["operations"].as_array().expect("operations") {
+                        let key = stored_attr(op["attr"].as_str().expect("attr"));
+                        shape[key.as_str()] = op["val"].clone();
+                    }
+                }
+                Some("add-obj") => {
+                    let id = change["id"].as_str().expect("shape id").to_string();
+                    let frame_id = change["frame-id"]
+                        .as_str()
+                        .unwrap_or(TEST_ROOT_ID)
+                        .to_string();
+                    let parent = change["parent-id"]
+                        .as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| frame_id.clone());
+                    let mut object = change["obj"].clone();
+                    object["id"] = serde_json::json!(id);
+                    object["parentId"] = serde_json::json!(parent);
+                    object["frameId"] = serde_json::json!(frame_id);
+                    let objects = state.1.as_object_mut().expect("objects");
+                    objects.insert(id.clone(), object);
+                    let list = objects
+                        .get_mut(&parent)
+                        .unwrap_or_else(|| panic!("stored parent {parent}"))
+                        .get_mut("shapes")
+                        .and_then(Value::as_array_mut)
+                        .unwrap_or_else(|| panic!("parent {parent} has no shapes list"));
+                    if !list.iter().any(|child| child.as_str() == Some(id.as_str())) {
+                        list.push(serde_json::json!(id));
+                    }
+                }
+                Some("mov-objects") => {
+                    let parent_id = change["parent-id"].as_str().expect("parent id").to_string();
+                    let ids: Vec<String> = change["shapes"]
+                        .as_array()
+                        .expect("shapes")
+                        .iter()
+                        .filter_map(|id| id.as_str().map(str::to_string))
+                        .collect();
+                    let index = change["index"].as_u64();
+                    let objects = state.1.as_object_mut().expect("objects");
+                    let parent = objects.get(&parent_id).cloned().expect("stored parent");
+                    let frame_id = if parent["type"] == serde_json::json!("frame") {
+                        parent_id.clone()
+                    } else {
+                        parent["frameId"]
+                            .as_str()
+                            .unwrap_or(TEST_ROOT_ID)
+                            .to_string()
+                    };
+                    for id in &ids {
+                        let old = objects
+                            .get(id)
+                            .and_then(|shape| shape.get("parentId"))
+                            .and_then(Value::as_str)
+                            .map(str::to_string);
+                        if let Some(old) = old.filter(|old| old != &parent_id) {
+                            if let Some(list) = objects
+                                .get_mut(&old)
+                                .and_then(|parent| parent.get_mut("shapes"))
+                                .and_then(Value::as_array_mut)
+                            {
+                                list.retain(|child| child.as_str() != Some(id.as_str()));
+                            }
+                        }
+                        let shape = objects.get_mut(id).expect("moved shape");
+                        shape["parentId"] = serde_json::json!(parent_id);
+                        shape["frameId"] = serde_json::json!(frame_id);
+                    }
+                    let list = objects
+                        .get_mut(&parent_id)
+                        .and_then(|parent| parent.get_mut("shapes"))
+                        .and_then(Value::as_array_mut)
+                        .expect("parent shapes");
+                    list.retain(|child| !ids.iter().any(|id| child.as_str() == Some(id.as_str())));
+                    match index {
+                        Some(at) => {
+                            for (offset, id) in ids.iter().enumerate() {
+                                let position = (at as usize + offset).min(list.len());
+                                list.insert(position, serde_json::json!(id));
+                            }
+                        }
+                        None => list.extend(ids.iter().map(|id| serde_json::json!(id))),
+                    }
+                }
+                other => panic!("unexpected change {other:?}"),
+            }
+        }
+        state.0 += 1;
+        Ok(PenpotResponse {
+            status: 200,
+            body: serde_json::json!({ "revn": state.0 }),
+        })
+    }));
+    (state, http)
+}

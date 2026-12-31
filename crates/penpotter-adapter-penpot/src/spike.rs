@@ -17,6 +17,7 @@ use penpotter_core::PenpotterError;
 
 use crate::change::{get_file, update_file};
 use crate::config::PenpotConfig;
+use crate::diagnostics;
 use crate::files::{self, FileRevision, ShapeRef};
 use crate::objects;
 use crate::transport::PenpotHttp;
@@ -35,7 +36,7 @@ pub fn run(
         Ok(revision) => revision,
         Err(error) => {
             lines.push(format!("file answer not understood: {}", error.text()));
-            lines.extend(files::describe_file(&before));
+            lines.extend(diagnostics::describe_file(&before));
             lines.push("VERDICT: cannot read the file answer".to_string());
             return Ok(lines.join("\n"));
         }
@@ -44,7 +45,7 @@ pub fn run(
         Ok(pages) => pages,
         Err(error) => {
             lines.push(format!("file answer not understood: {}", error.text()));
-            lines.extend(files::describe_file(&before));
+            lines.extend(diagnostics::describe_file(&before));
             lines.push("VERDICT: cannot read the file answer".to_string());
             return Ok(lines.join("\n"));
         }
@@ -316,9 +317,9 @@ pub fn inspect_file(
 ) -> Result<String, PenpotterError> {
     let file = get_file(http, config, file_id)?;
     let mut lines = vec![format!("file {file_id}")];
-    lines.extend(files::inspect_lines(&file));
+    lines.extend(diagnostics::inspect_lines(&file));
     lines.push("shape keys:".to_string());
-    lines.extend(files::shape_keys_lines(&file, &["frame", "rect"]));
+    lines.extend(diagnostics::shape_keys_lines(&file, &["frame", "rect"]));
     Ok(lines.join("
 "))
 }

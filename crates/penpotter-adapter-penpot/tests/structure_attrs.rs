@@ -5,7 +5,7 @@ mod support;
 
 use std::sync::{Arc, Mutex};
 
-use penpotter_adapter_penpot::{BodyEncoding, PenpotRequest, PenpotResponse};
+use penpotter_adapter_penpot::BodyEncoding;
 use penpotter_core::ToolDispatcher;
 use serde_json::{json, Value};
 
@@ -49,62 +49,7 @@ fn stateful() -> (Arc<Mutex<(u64, Value)>>, Arc<RecordingHttp>) {
 }
 
 fn stateful_with(objects: Value) -> (Arc<Mutex<(u64, Value)>>, Arc<RecordingHttp>) {
-    let state = Arc::new(Mutex::new((12u64, objects)));
-    let responder_state = Arc::clone(&state);
-    let http = Arc::new(RecordingHttp::new(move |request: &PenpotRequest| {
-        let mut state = responder_state.lock().expect("state");
-        if request.url.ends_with("/get-file") {
-            return Ok(PenpotResponse {
-                status: 200,
-                body: json!({
-                    "id": FILE_ID,
-                    "revn": state.0,
-                    "vern": 3,
-                    "data": { "pagesIndex": { PAGE_ID: {
-                        "name": "Page 1", "objects": state.1
-                    } } }
-                }),
-            });
-        }
-        for change in &support::changes_of(request) {
-            match change["type"].as_str() {
-                Some("mod-obj") => {
-                    let id = change["id"].as_str().expect("shape id");
-                    let shape = state.1.get_mut(id).expect("stored shape");
-                    for op in change["operations"].as_array().expect("operations") {
-                        let key = support::stored_attr(op["attr"].as_str().expect("attr"));
-                        shape[key.as_str()] = op["val"].clone();
-                    }
-                }
-                Some("add-obj") => {
-                    let id = change["id"].as_str().expect("shape id").to_string();
-                    let object = change["obj"].clone();
-                    let parent = object
-                        .get("parentId")
-                        .and_then(Value::as_str)
-                        .unwrap_or(ROOT_ID)
-                        .to_string();
-                    let objects = state.1.as_object_mut().expect("objects");
-                    objects.insert(id.clone(), object);
-                    // Penpot registers a new object in its parent's shapes list.
-                    if let Some(list) = objects
-                        .get_mut(&parent)
-                        .and_then(|parent| parent.get_mut("shapes"))
-                        .and_then(Value::as_array_mut)
-                    {
-                        list.push(json!(id));
-                    }
-                }
-                other => panic!("unexpected change {other:?}"),
-            }
-        }
-        state.0 += 1;
-        Ok(PenpotResponse {
-            status: 200,
-            body: json!({ "revn": state.0 }),
-        })
-    }));
-    (state, http)
+    support::structure_state(objects)
 }
 
 fn payload(result: &Value) -> Value {
@@ -127,6 +72,7 @@ fn duplicate_shape_copies_a_leaf_with_a_fresh_id_and_verifies_it() {
     assert_eq!(payload["sourceShapeId"], json!(RECT_ID));
     assert_eq!(payload["revnBefore"], json!(12));
     assert_eq!(payload["revnAfter"], json!(13));
+    assert_eq!(payload["updateCalls"], json!(1));
     let copy_id = payload["shapeId"].as_str().expect("copy id").to_string();
     assert_ne!(copy_id, RECT_ID);
 
@@ -136,6 +82,7 @@ fn duplicate_shape_copies_a_leaf_with_a_fresh_id_and_verifies_it() {
     assert_eq!(change["type"], json!("add-obj"));
     assert_eq!(change["id"], json!(copy_id));
     assert_eq!(change["frame-id"], json!(ROOT_ID));
+    assert_eq!(change["parent-id"], json!(ROOT_ID));
     assert_eq!(change["obj"]["x"], json!(10));
     assert_eq!(change["obj"]["parentId"], json!(ROOT_ID));
 
@@ -175,25 +122,28 @@ fn duplicate_shape_clones_a_container_and_its_children() {
     assert_ne!(frame_copy, FRAME_ID);
 
     let calls = http.calls();
-    assert_eq!(calls.len(), 5, "read -> add-obj -> read -> reparent -> read");
+    assert_eq!(calls.len(), 3, "read -> one add-obj call -> read");
+    assert_eq!(payload["updateCalls"], json!(1));
     let adds = support::changes_of(&calls[1]);
     assert_eq!(adds.len(), 2, "one add-obj per copied object, parents first");
     assert_eq!(adds[0]["id"], json!(frame_copy));
     assert_eq!(adds[0]["obj"]["type"], json!("frame"));
-    assert_eq!(
-        adds[0]["obj"]["shapes"],
-        json!([]),
-        "added flat; the nesting follows in the reparent step"
-    );
     assert_eq!(adds[0]["frame-id"], json!(ROOT_ID));
+    assert_eq!(adds[0]["parent-id"], json!(ROOT_ID));
     let child_copy = adds[1]["id"].as_str().expect("child copy id").to_string();
     assert_ne!(child_copy, CHILD_ID);
-    assert_eq!(adds[1]["obj"]["parentId"], json!(ROOT_ID));
-    assert_eq!(adds[1]["frame-id"], json!(ROOT_ID));
-
-    assert_eq!(calls[3].encoding, BodyEncoding::Transit);
-    let fixups = support::changes_of(&calls[3]);
-    assert_eq!(fixups.len(), 3, "the child, the frame copy and the root list");
+    assert_eq!(
+        adds[0]["obj"]["shapes"],
+        json!([child_copy]),
+        "the frame copy lists its copied child in the same call"
+    );
+    assert_eq!(
+        adds[1]["frame-id"], json!(frame_copy),
+        "the child copy lives in the copied frame"
+    );
+    assert_eq!(adds[1]["parent-id"], json!(frame_copy));
+    assert_eq!(adds[1]["obj"]["parentId"], json!(frame_copy));
+    assert_eq!(adds[1]["obj"]["frameId"], json!(frame_copy));
 
     let stored = state.lock().expect("state").1.clone();
     assert_eq!(stored[&frame_copy]["shapes"], json!([child_copy]));
@@ -360,7 +310,7 @@ fn set_shape_attr_refuses_a_root_frame_found_by_the_first_frame_fallback() {
 }
 
 #[test]
-fn move_shape_sends_a_transit_mod_obj_change_set_and_verifies_the_new_parent() {
+fn move_shape_sends_one_transit_mov_objects_change_and_verifies_both_lists() {
     let (state, http) = stateful();
     let result = support::dispatcher(Arc::clone(&http)).call(
         "penpot_move_shape",
@@ -375,34 +325,28 @@ fn move_shape_sends_a_transit_mod_obj_change_set_and_verifies_the_new_parent() {
     assert_eq!(payload["verified"], json!(true));
     assert_eq!(payload["parentId"], json!(FRAME_ID));
     assert_eq!(payload["previousParentId"], json!(ROOT_ID));
+    assert_eq!(payload["index"], json!(0));
 
     let calls = http.calls();
-    assert_eq!(calls.len(), 3, "read -> Transit mod-obj changes -> read");
+    assert_eq!(calls.len(), 3, "read -> Transit mov-objects -> read");
     assert_eq!(calls[1].encoding, BodyEncoding::Transit);
     let changes = support::changes_of(&calls[1]);
-    assert_eq!(changes.len(), 3, "the shape, the old parent and the new parent");
-    assert_eq!(changes[0]["type"], json!("mod-obj"));
-    assert_eq!(changes[0]["id"], json!(RECT_ID));
-    assert_eq!(
-        changes[0]["operations"],
-        json!([
-            { "type": "set", "attr": "parent-id", "val": FRAME_ID },
-            { "type": "set", "attr": "frame-id", "val": FRAME_ID }
-        ])
-    );
-    assert_eq!(changes[1]["id"], json!(ROOT_ID));
-    assert_eq!(changes[1]["operations"][0]["attr"], json!("shapes"));
-    assert_eq!(changes[1]["operations"][0]["val"], json!([FRAME_ID]));
-    assert_eq!(changes[2]["id"], json!(FRAME_ID));
-    assert_eq!(
-        changes[2]["operations"][0]["val"],
-        json!([RECT_ID, CHILD_ID]),
-        "inserted at index 0 of the new parent's list"
-    );
+    assert_eq!(changes.len(), 1, "one mov-objects change");
+    assert_eq!(changes[0]["type"], json!("mov-objects"));
+    assert_eq!(changes[0]["page-id"], json!(PAGE_ID));
+    assert_eq!(changes[0]["parent-id"], json!(FRAME_ID));
+    assert_eq!(changes[0]["shapes"], json!([RECT_ID]));
+    assert_eq!(changes[0]["index"], json!(0));
 
     let stored = state.lock().expect("state").1.clone();
     assert_eq!(stored[RECT_ID]["parentId"], json!(FRAME_ID));
+    assert_eq!(stored[RECT_ID]["frameId"], json!(FRAME_ID));
     assert_eq!(stored[FRAME_ID]["shapes"][0], json!(RECT_ID));
+    assert_eq!(
+        stored[ROOT_ID]["shapes"],
+        json!([FRAME_ID]),
+        "the old parent's list no longer carries the shape"
+    );
 }
 
 #[test]
@@ -484,6 +428,9 @@ fn duplicate_shape_appends_a_leaf_copy_to_its_group_parent() {
     let payload = payload(&result);
     assert_eq!(payload["verified"], json!(true));
     let copy_id = payload["shapeId"].as_str().expect("copy id").to_string();
+    let add = &http.calls()[1].body["changes"][0];
+    assert_eq!(add["parent-id"], json!(GROUP_ID), "the copy goes into the group");
+    assert_eq!(add["frame-id"], json!(FRAME_ID));
 
     let stored = state.lock().expect("state").1.clone();
     assert_eq!(stored[&copy_id]["parentId"], json!(GROUP_ID));

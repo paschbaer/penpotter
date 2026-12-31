@@ -18,6 +18,15 @@
 //! `transform` and `transform-inverse` stay the identity matrix at every
 //! position, `points` are the corners `[top-left, top-right, bottom-right,
 //! bottom-left]` and `selrect` is `{x, y, width, height, x1, y1, x2, y2}`.
+//!
+//! Convention of a rotated shape, derived from Penpot's own transform
+//! pipeline (`app.common.geom.shapes.transforms`: `apply-transform`,
+//! `calculate-selrect`, `calculate-transform`, `transform-matrix`): the stored
+//! `transform` is the relative rotation matrix (`e = f = 0`), applied by the
+//! renderer around the shape's centre; `points` are the rotated corners about
+//! that centre; `selrect` is the shape's own box (unrotated width and height
+//! around the same centre, so `x`/`y`/`width`/`height` stay unchanged); the
+//! `rotation` is the angle normalized to `[0, 360)`.
 
 use serde_json::{json, Value};
 
@@ -196,19 +205,28 @@ pub fn box_value(shape: &Value) -> Value {
     })
 }
 
-/// A rotation matrix in the SVG layout Penpot stores (`x' = a·x + c·y + e`,
-/// `y' = b·x + d·y + f`), rotating `rect` about the centre of its box. The
-/// matrix is translation-relative: an unrotated shape carries the identity at
-/// every position.
-pub fn rotation_matrix(rect: RectBox, degrees: f64) -> [f64; 6] {
-    let radians = degrees.to_radians();
-    let (sin, cos) = radians.sin_cos();
-    let cx = rect.x + rect.width / 2.0;
-    let cy = rect.y + rect.height / 2.0;
-    let (a, b, c, d) = (cos, sin, -sin, cos);
-    let e = cx - a * cx - c * cy;
-    let f = cy - b * cx - d * cy;
-    [a, b, c, d, e, f]
+/// Penpot's stored rotation angle: the requested degrees normalized to
+/// `[0, 360)` (Penpot stores `(mod rotation 360)`).
+pub fn normalized_rotation(degrees: f64) -> f64 {
+    let value = degrees.rem_euclid(360.0);
+    if value == 0.0 {
+        0.0
+    } else {
+        value
+    }
+}
+
+/// The stored `transform` of a shape rotated `degrees` about its box centre:
+/// Penpot's relative rotation matrix in the SVG layout (`x' = a·x + c·y + e`,
+/// `y' = b·x + d·y + f`) with `a = cos, b = sin, c = -sin, d = cos` and
+/// `e = f = 0`. The renderer applies it around the shape's centre
+/// (`transform-matrix` = translate(centre) · transform · translate(-centre)),
+/// so a rotation about the centre carries no translation of its own — that is
+/// what Penpot's own `apply-transform` stores as `calculate-transform`.
+/// Positive degrees rotate clockwise in screen coordinates.
+pub fn rotation_matrix(degrees: f64) -> [f64; 6] {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    [cos, sin, -sin, cos, 0.0, 0.0]
 }
 
 /// The inverse of an affine matrix; `None` for a singular matrix.
@@ -222,10 +240,17 @@ pub fn inverse_matrix(matrix: [f64; 6]) -> Option<[f64; 6]> {
     Some([ia, ib, ic, id, -(ia * e + ic * f), -(ib * e + id * f)])
 }
 
-/// The four corners of `rect` after the matrix, clockwise from top-left.
-pub fn transformed_points(rect: RectBox, matrix: [f64; 6]) -> [(f64, f64); 4] {
-    let [a, b, c, d, e, f] = matrix;
-    let apply = |x: f64, y: f64| (a * x + c * y + e, b * x + d * y + f);
+/// The four corners of `rect` rotated `degrees` clockwise (screen
+/// coordinates) about the centre of the box, in the stored point order
+/// (top-left, top-right, bottom-right, bottom-left of the unrotated box).
+pub fn rotated_points(rect: RectBox, degrees: f64) -> [(f64, f64); 4] {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let cx = rect.x + rect.width / 2.0;
+    let cy = rect.y + rect.height / 2.0;
+    let apply = |x: f64, y: f64| {
+        let (dx, dy) = (x - cx, y - cy);
+        (cx + cos * dx - sin * dy, cy + sin * dx + cos * dy)
+    };
     [
         apply(rect.x, rect.y),
         apply(rect.x + rect.width, rect.y),
@@ -234,25 +259,15 @@ pub fn transformed_points(rect: RectBox, matrix: [f64; 6]) -> [(f64, f64); 4] {
     ]
 }
 
-/// The axis-aligned bounding box of four corners.
-pub fn bounding_box(points: &[(f64, f64); 4]) -> RectBox {
-    let minx = points.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
-    let maxx = points.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
-    let miny = points.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
-    let maxy = points.iter().map(|p| p.1).fold(f64::NEG_INFINITY, f64::max);
-    RectBox {
-        x: minx,
-        y: miny,
-        width: maxx - minx,
-        height: maxy - miny,
-    }
-}
-
 /// The Transit-encoded `mod-obj` change that writes `degrees` as the rotation
-/// of the shape together with the geometry that follows it: the rotation
-/// matrix about the box centre, its inverse, the rotated corners and their
-/// bounding box as the selection rectangle. Penpot recomputes none of them,
-/// so the change carries all of them.
+/// of the shape together with the geometry Penpot stores for it: the
+/// `rotation` (normalized to `[0, 360)`), the relative rotation matrix as
+/// `transform` and its inverse as `transform-inverse`, the rotated corners as
+/// `points` and the shape's own box (its unrotated width and height around
+/// the same centre) as `selrect`. Penpot recomputes none of them on a
+/// `mod-obj` (`apply-transform` does that for a UI rotation). The box
+/// attributes `x`/`y`/`width`/`height` already equal `selrect` and stay
+/// untouched.
 pub fn rotation_change(page_id: &str, shape_id: &str, rect: RectBox, degrees: f64) -> Value {
     let set = |attr: &str, val: Value| {
         transit::map(&[
@@ -261,20 +276,18 @@ pub fn rotation_change(page_id: &str, shape_id: &str, rect: RectBox, degrees: f6
             ("val", val),
         ])
     };
-    let matrix = rotation_matrix(rect, degrees);
+    let matrix = rotation_matrix(degrees);
     let inverse = inverse_matrix(matrix).unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-    let corners = transformed_points(rect, matrix);
-    let bounds = bounding_box(&corners);
     let points = Value::Array(
-        corners
+        rotated_points(rect, degrees)
             .iter()
             .map(|(x, y)| transit::point_record(*x, *y))
             .collect(),
     );
     let matrix_record = |m: [f64; 6]| transit::matrix_record(m[0], m[1], m[2], m[3], m[4], m[5]);
     let operations = Value::Array(vec![
-        set("rotation", json!(degrees)),
-        set("selrect", transit::rect_record(bounds)),
+        set("rotation", json!(normalized_rotation(degrees))),
+        set("selrect", transit::rect_record(rect)),
         set("points", points),
         set("transform", matrix_record(matrix)),
         set("transform-inverse", matrix_record(inverse)),
@@ -299,22 +312,22 @@ fn matrix_of(value: Option<&Value>) -> Option<[f64; 6]> {
 }
 
 /// Whether the stored shape carries exactly this rotation and the geometry
-/// that follows it (matrix, inverse, the corners and their bounding box).
+/// that follows it: the normalized angle, the relative rotation matrix and
+/// its inverse, the rotated corners and the shape's own box as `selrect`.
 pub fn rotation_matches(shape: &Value, rect: RectBox, degrees: f64) -> bool {
     let close = |a: f64, b: f64| (a - b).abs() < 1e-6;
-    let matrix = rotation_matrix(rect, degrees);
+    let matrix = rotation_matrix(degrees);
     let Some(inverse) = inverse_matrix(matrix) else {
         return false;
     };
-    let corners = transformed_points(rect, matrix);
-    let bounds = bounding_box(&corners);
+    let corners = rotated_points(rect, degrees);
     let same_matrix = |found: Option<&Value>, wanted: [f64; 6]| {
         matrix_of(found).is_some_and(|found| found.iter().zip(wanted).all(|(a, b)| close(*a, b)))
     };
     let rotation_ok = shape
         .get("rotation")
         .and_then(Value::as_f64)
-        .is_some_and(|found| close(found, degrees));
+        .is_some_and(|found| close(found, normalized_rotation(degrees)));
     let matrix_ok = same_matrix(shape.get("transform"), matrix);
     let inverse_ok = same_matrix(shape.get("transformInverse"), inverse);
     let points_ok = shape
@@ -334,14 +347,14 @@ pub fn rotation_matches(shape: &Value, rect: RectBox, degrees: f64) -> bool {
             .and_then(Value::as_f64)
     };
     let selrect_ok = [
-        (field("x"), bounds.x),
-        (field("y"), bounds.y),
-        (field("width"), bounds.width),
-        (field("height"), bounds.height),
-        (field("x1"), bounds.x),
-        (field("y1"), bounds.y),
-        (field("x2"), bounds.x + bounds.width),
-        (field("y2"), bounds.y + bounds.height),
+        (field("x"), rect.x),
+        (field("y"), rect.y),
+        (field("width"), rect.width),
+        (field("height"), rect.height),
+        (field("x1"), rect.x),
+        (field("y1"), rect.y),
+        (field("x2"), rect.x + rect.width),
+        (field("y2"), rect.y + rect.height),
     ]
     .iter()
     .all(|(found, wanted)| found.is_some_and(|value| close(value, *wanted)));
