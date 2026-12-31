@@ -18,6 +18,10 @@ previewed and restored.
   fast-forward 2026-12-29, branch deleted) and the shape detail + library reader
   (`feature/shape-detail-library` merged fast-forward 2026-12-29 to `82e9090`,
   branch deleted; release build green on `develop`).
+- `develop` at `358e1a5`: `feature/007-write-tools` merged fast-forward
+  2026-12-31 (branch deleted); 39 tools, workspace tests green, clippy clean,
+  release binaries rebuilt (2026-12-31, workspace, all features of the
+  README tool table). Not deployed to `D:\Tools\penpotter`.
 - `crates/penpotter-adapter-penpot/src/files.rs`: the pure file-model reader
   (`FileRevision`, `pages`, `select_shape`, `find_shape`, `list_shapes`,
   `find_shape_object`, `root_frame_id`, `page_with_root`, `find_page`,

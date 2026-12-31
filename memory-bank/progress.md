@@ -18,6 +18,11 @@ opt-in shape detail (`penpot_get_shape` `include`) and the library reader
 `penpot_list_library` — was merged into `develop` fast-forward on 2026-12-29 as
 well (branch deleted): 20 catalog entries, 261 tests green, clippy clean, release
 build green (`target/release/penpotter-mcp-server.exe`).
+`feature/007-write-tools` — the 39-tool surface (rounds 1-3: text, pages,
+shape types, media, properties, structure, snapshot, attributes) — was
+merged into `develop` fast-forward on 2026-12-31 to `358e1a5` (branch
+deleted): workspace tests green (52 suites), clippy clean, release build
+green (`target/release/{penpotter-mcp-server,penpotter-spike,catalog-dump}.exe`).
 
 ## Completed
 
